@@ -27,6 +27,7 @@ import { useTransactions } from "@/hooks/useTransactions";
 import { WhatsappConnectBanner } from "@/components/whatsapp/WhatsappConnectBanner";
 import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
 import { v2Flags } from "@/lib/featureFlags";
+import { QuickEntryCard } from "@/components/quick-entry/QuickEntryCard";
 
 export default function DashboardPage() {
   const { summary, expenseByCategory } = useAnalytics({ months: 6 });
@@ -98,6 +99,8 @@ export default function DashboardPage() {
           </Button>
         </Link>
       </div>
+
+      <QuickEntryCard />
 
       <div className="motion-stagger grid gap-5 lg:grid-cols-5">
         <div className="lg:col-span-3">

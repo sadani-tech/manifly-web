@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { FloatingScanButton } from "@/components/layout/FloatingScanButton";
+import { QuickEntryHost } from "@/components/quick-entry/QuickEntryHost";
 import { Header } from "@/components/layout/Header";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
 import { ServiceWorkerRegistrar } from "@/components/layout/ServiceWorkerRegistrar";
@@ -177,6 +178,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
         </div>
         <MobileNav />
         <FloatingScanButton />
+        <QuickEntryHost />
         <InstallPrompt />
         <NotificationScheduler />
         <DataBootstrap />

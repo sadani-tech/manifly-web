@@ -24,6 +24,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB ceiling on uploaded receipts
+const MAX_SHARED_TEXT = 1000; // matches the quick-entry parser limit
 
 export async function POST(request: NextRequest): Promise<Response> {
   let formData: FormData;
@@ -38,8 +39,23 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const file = formData.get("file");
   if (!file || !(file instanceof Blob) || file.size === 0) {
-    // No usable file in the share — just send the user to the import page so
-    // they can manually pick one.
+    // PRD v2.1a QT-01/02: shared text (e.g. a bank or e-wallet notification)
+    // opens Catat Cepat and is parsed there. Nothing is stored server-side.
+    const sharedText = [formData.get("title"), formData.get("text"), formData.get("url")]
+      .filter((value): value is string => typeof value === "string" && !!value.trim())
+      .map((value) => value.trim())
+      .filter((value, index, all) => all.indexOf(value) === index)
+      .join(" ")
+      .slice(0, MAX_SHARED_TEXT);
+    if (sharedText) {
+      const target = new URL("/dashboard", request.url);
+      target.searchParams.set("catat", "1");
+      target.searchParams.set("from", "share");
+      target.searchParams.set("text", sharedText);
+      return NextResponse.redirect(target, 303);
+    }
+    // No usable file or text — send the user to the import page so they can
+    // manually pick one.
     return NextResponse.redirect(new URL("/import", request.url), 303);
   }
 

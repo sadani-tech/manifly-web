@@ -485,6 +485,67 @@ export const transactionsApi = {
   },
 };
 
+// ── Quick entry (PRD v2.1a "Catat Cepat") ───────────────────────────────────
+
+export interface QuickDraft {
+  amount: number;
+  type: "income" | "expense";
+  categoryId: string | null;
+  date: string;
+  notes: string | null;
+  confidence: number;
+  ambiguousFields: string[];
+  categoryFrom: "parser" | "history" | null;
+}
+
+export interface QuickParseResponse {
+  source: "template" | "ai";
+  drafts: QuickDraft[];
+}
+
+export interface QuickSuggestion {
+  notes: string;
+  type: "income" | "expense";
+  categoryId: string | null;
+  amount: number;
+  count: number;
+}
+
+export const quickEntryApi = {
+  capabilities: () =>
+    request<{ voice: boolean; receipt: boolean }>("/quick-entry/capabilities"),
+  suggestions: () => request<QuickSuggestion[]>("/quick-entry/suggestions"),
+  parse: (text: string) =>
+    request<QuickParseResponse>("/quick-entry/parse", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  voice: (audio: Blob) => {
+    const body = new FormData();
+    const ext = audio.type.includes("mp4")
+      ? "m4a"
+      : audio.type.includes("ogg")
+        ? "ogg"
+        : "webm";
+    body.append("file", audio, `catat.${ext}`);
+    return request<QuickParseResponse & { transcript: string }>(
+      "/quick-entry/voice",
+      { method: "POST", body },
+    );
+  },
+  receipt: (image: Blob, caption?: string) => {
+    const body = new FormData();
+    body.append("file", image, "struk.jpg");
+    if (caption) body.append("caption", caption);
+    return request<
+      QuickParseResponse & {
+        merchantName: string | null;
+        paymentStatus: "success" | "pending" | "failed" | "unknown";
+      }
+    >("/quick-entry/receipt", { method: "POST", body });
+  },
+};
+
 export async function syncOfflineTransactions(): Promise<number> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return 0;
   let synced = 0;
