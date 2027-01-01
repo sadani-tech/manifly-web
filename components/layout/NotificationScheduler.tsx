@@ -11,6 +11,9 @@ import { showDailyReminderNotification, getTodayLabel, msUntilTime } from "@/lib
  */
 export const NotificationScheduler: React.FC = () => {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reminderEnabled = useNotificationStore((state) => state.reminderEnabled);
+  const reminderTime = useNotificationStore((state) => state.reminderTime);
+  const activeDays = useNotificationStore((state) => state.activeDays);
 
   function scheduleNext() {
     const { reminderEnabled, reminderTime, activeDays } = useNotificationStore.getState();
@@ -42,7 +45,8 @@ export const NotificationScheduler: React.FC = () => {
       window.removeEventListener("focus", onFocus);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // Changed settings take effect right away, not at the next window focus.
+  }, [reminderEnabled, reminderTime, activeDays]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return null;
 };

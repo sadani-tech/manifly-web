@@ -1,26 +1,23 @@
 "use client";
 
-import { Monitor, Moon, Sun } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Monitor, Moon, Sun, type LucideIcon } from "lucide-react";
 import { useUIStore } from "@/store/uiStore";
 import type { Theme } from "@/lib/types";
 import { v14EnhancementsEnabled } from "@/lib/featureFlags";
+import { cn } from "@/lib/utils";
 
-const order: Theme[] = ["light", "dark", "system"];
-const labelFor: Record<Theme, string> = {
-  light: "Terang",
-  dark: "Gelap",
-  system: "Sistem",
-};
+const OPTIONS: ReadonlyArray<{ value: Theme; label: string; icon: LucideIcon }> = [
+  { value: "light", label: "Terang", icon: Sun },
+  { value: "dark", label: "Gelap", icon: Moon },
+  { value: "system", label: "Sistem", icon: Monitor },
+];
 
-export const ThemeToggle: React.FC = () => {
+/** All three choices at once, so nobody has to cycle to find the right one. */
+export const ThemePicker: React.FC = () => {
   const theme = useUIStore((s) => s.theme);
   const setTheme = useUIStore((s) => s.setTheme);
 
-  const next = order[(order.indexOf(theme) + 1) % order.length];
-  const Icon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
-
-  const changeTheme = (event: React.MouseEvent<HTMLButtonElement>) => {
+  const change = (next: Theme, event: React.MouseEvent<HTMLButtonElement>) => {
     const apply = () => setTheme(next);
     if (
       !v14EnhancementsEnabled ||
@@ -30,23 +27,32 @@ export const ThemeToggle: React.FC = () => {
       apply();
       return;
     }
-    const x = event.clientX;
-    const y = event.clientY;
-    document.documentElement.style.setProperty("--theme-x", `${x}px`);
-    document.documentElement.style.setProperty("--theme-y", `${y}px`);
-    (document as Document & { startViewTransition: (callback: () => void) => void }).startViewTransition(apply);
+    document.documentElement.style.setProperty("--theme-x", `${event.clientX}px`);
+    document.documentElement.style.setProperty("--theme-y", `${event.clientY}px`);
+    (
+      document as Document & { startViewTransition: (callback: () => void) => void }
+    ).startViewTransition(apply);
   };
 
   return (
-    <Button
-      variant="outline"
-      size="icon"
-      aria-label={`Theme: ${labelFor[theme]}. Click to switch to ${labelFor[next]}.`}
-      title={`Theme: ${labelFor[theme]}`}
-      onClick={changeTheme}
-      className="group relative overflow-hidden"
-    >
-      <Icon className="h-4 w-4 transition-transform duration-300 group-hover:rotate-12" />
-    </Button>
+    <div role="group" aria-label="Tema tampilan" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+      {OPTIONS.map(({ value, label, icon: Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={theme === value}
+          onClick={(event) => change(value, event)}
+          className={cn(
+            "focus-ring flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[11px] font-semibold transition-colors",
+            theme === value
+              ? "bg-card text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <Icon className="h-4 w-4" />
+          {label}
+        </button>
+      ))}
+    </div>
   );
 };

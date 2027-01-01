@@ -1,15 +1,54 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { CheckCircle2, MessageCircleMore, Paperclip, Star } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { MessageCircleMore, Paperclip, Star, X } from "lucide-react";
+import { SectionCard } from "@/components/dashboard/SectionCard";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { Field } from "@/components/shared/Field";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { feedbackApi, type FeedbackEntry } from "@/lib/api";
+import { formatDay } from "@/lib/listing";
+import { cn } from "@/lib/utils";
+import { showToast } from "@/store/toastStore";
 
-const statuses = { received: "Diterima", reviewing: "Ditinjau", planned: "Direncanakan", completed: "Selesai", declined: "Tidak dilanjutkan" } as const;
-const areas = ["Dashboard", "Transactions", "Pocket", "Budget", "Recurring", "Debts", "Financial", "WhatsApp", "Membership", "Help", "Lainnya"];
+const STATUSES: Record<FeedbackEntry["status"], string> = {
+  received: "Diterima",
+  reviewing: "Ditinjau",
+  planned: "Direncanakan",
+  completed: "Selesai",
+  declined: "Tidak dilanjutkan",
+};
+
+const TYPES: Array<{ value: FeedbackEntry["type"]; label: string }> = [
+  { value: "feature", label: "Saran fitur" },
+  { value: "bug", label: "Ada yang rusak" },
+  { value: "criticism", label: "Kritik" },
+  { value: "question", label: "Pertanyaan" },
+];
+
+// The values are what earlier entries and the team's reports use.
+const AREAS = [
+  { value: "Dashboard", label: "Beranda" },
+  { value: "Transactions", label: "Transaksi" },
+  { value: "Pocket", label: "Pocket" },
+  { value: "Budget", label: "Budget" },
+  { value: "Recurring", label: "Transaksi rutin" },
+  { value: "Debts", label: "Utang" },
+  { value: "Financial", label: "Keuangan" },
+  { value: "WhatsApp", label: "WhatsApp" },
+  { value: "Membership", label: "Membership" },
+  { value: "Help", label: "Bantuan" },
+  { value: "Lainnya", label: "Lainnya" },
+];
+
+const areaLabel = (value: string) =>
+  AREAS.find((area) => area.value === value)?.label ?? value;
+
+const MAX_MESSAGE = 2000;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export default function FeedbackPage() {
   const [entries, setEntries] = useState<FeedbackEntry[]>([]);
@@ -20,15 +59,215 @@ export default function FeedbackPage() {
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  useEffect(() => { feedbackApi.list().then(setEntries).catch(() => setEntries([])); }, []);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    feedbackApi
+      .list()
+      .then(setEntries)
+      .catch(() => setEntries([]));
+  }, []);
+
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); setBusy(true); setNotice("");
+    event.preventDefault();
+    if (message.trim().length < 10) {
+      setError("Ceritakan sedikit lebih banyak, minimal 10 karakter.");
+      return;
+    }
+    setError(null);
+    setBusy(true);
     try {
-      const created = await feedbackApi.create({ type, area, message, rating, contactConsent: consent, source: "web", context: { route: window.location.pathname, appVersion: process.env.NEXT_PUBLIC_APP_VERSION ?? "2.0", device: /Mobi/.test(navigator.userAgent) ? "mobile" : "desktop", browser: navigator.userAgent.slice(0, 120), pwa: window.matchMedia("(display-mode: standalone)").matches } });
-      if (file) await feedbackApi.attach(created.id, file);
-      setEntries((current) => [{ ...created, replies: created.replies ?? [] }, ...current]); setMessage(""); setFile(null); setRating(undefined); setNotice("Masukanmu sudah diterima. Terima kasih!");
-    } catch (reason) { setNotice(reason instanceof Error ? reason.message : "Masukan belum dapat dikirim."); } finally { setBusy(false); }
+      const created = await feedbackApi.create({
+        type,
+        area,
+        message,
+        rating,
+        contactConsent: consent,
+        source: "web",
+        context: {
+          route: window.location.pathname,
+          appVersion: process.env.NEXT_PUBLIC_APP_VERSION ?? "2.0",
+          device: /Mobi/.test(navigator.userAgent) ? "mobile" : "desktop",
+          browser: navigator.userAgent.slice(0, 120),
+          pwa: window.matchMedia("(display-mode: standalone)").matches,
+        },
+      });
+      setEntries((current) => [{ ...created, replies: created.replies ?? [] }, ...current]);
+      setMessage("");
+      setRating(undefined);
+      try {
+        if (file) await feedbackApi.attach(created.id, file);
+        showToast("Terima kasih, masukanmu sudah diterima");
+      } catch {
+        showToast("Masukan diterima, tapi gambarnya gagal diunggah", { error: true });
+      }
+      setFile(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Masukan belum bisa dikirim.");
+    } finally {
+      setBusy(false);
+    }
   };
-  return <div className="space-y-8"><header><p className="text-xs font-black uppercase tracking-[0.16em] text-kicker">Feedback</p><h2 className="mt-2 text-3xl font-black sm:text-4xl">Kritik & Saran</h2><p className="mt-2 text-sm text-muted-foreground">Ceritakan yang mengganggu atau ide yang bisa membuat Manifly lebih berguna.</p></header><div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,.8fr)]"><Card><CardContent className="p-4 sm:p-6"><form onSubmit={submit} className="space-y-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold">Jenis<select value={type} onChange={(e) => setType(e.target.value as FeedbackEntry["type"])} className="mt-1.5 min-h-11 w-full rounded-xl border bg-background px-3 font-normal"><option value="criticism">Kritik</option><option value="feature">Saran fitur</option><option value="bug">Laporan bug</option><option value="question">Pertanyaan</option></select></label><label className="text-sm font-bold">Area fitur<select value={area} onChange={(e) => setArea(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border bg-background px-3 font-normal">{areas.map((item) => <option key={item}>{item}</option>)}</select></label></div><label className="block text-sm font-bold">Pesan <span className="font-normal text-muted-foreground">({message.length}/2000)</span><Textarea value={message} onChange={(e) => setMessage(e.target.value)} minLength={10} maxLength={2000} rows={7} className="mt-1.5" placeholder="Ceritakan apa yang terjadi atau perubahan yang kamu harapkan…" required /></label><fieldset><legend className="text-sm font-bold">Seberapa puas? <span className="font-normal text-muted-foreground">Opsional</span></legend><div className="mt-2 flex gap-1">{[1,2,3,4,5].map((value) => <button type="button" key={value} onClick={() => setRating(value)} aria-label={`${value} bintang`} className="focus-ring min-h-11 min-w-11 rounded-xl hover:bg-muted"><Star className={`mx-auto h-5 w-5 ${rating && value <= rating ? "fill-amber-400 text-amber-500" : "text-muted-foreground"}`} /></button>)}</div></fieldset><label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-dashed p-3 text-sm"><Paperclip className="h-4 w-4" /><span className="min-w-0 flex-1 truncate">{file?.name ?? "Lampirkan screenshot (maks. 5 MB)"}</span><Input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label><label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4" /><span>Boleh hubungi saya bila tim membutuhkan detail tambahan.</span></label>{notice && <p role="status" className="rounded-xl bg-muted p-3 text-sm">{notice}</p>}<Button type="submit" disabled={busy || message.trim().length < 10}>{busy ? "Mengirim…" : "Kirim masukan"}</Button></form></CardContent></Card><section><h3 className="mb-3 text-lg font-black">Riwayat masukan</h3><div className="space-y-3">{entries.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground"><MessageCircleMore className="mx-auto mb-2 h-7 w-7" />Belum ada masukan.</div> : entries.map((entry) => <article key={entry.id} className="rounded-2xl border bg-card p-4"><div className="flex items-center justify-between gap-2"><span className="rounded-full bg-muted px-2.5 py-1 text-xs font-bold">{statuses[entry.status]}</span><time className="text-xs text-muted-foreground">{new Date(entry.createdAt).toLocaleDateString("id-ID")}</time></div><p className="mt-3 whitespace-pre-wrap text-sm">{entry.message}</p>{entry.replies?.map((reply) => <div key={reply.id} className="mt-3 rounded-xl bg-accent p-3 text-sm"><p className="font-bold">{reply.author}</p><p className="mt-1 whitespace-pre-wrap">{reply.message}</p></div>)}{entry.status === "completed" && <CheckCircle2 className="mt-3 h-4 w-4 text-success" />}</article>)}</div></section></div></div>;
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        title="Kritik & saran"
+        description="Ceritakan yang mengganggu, atau ide yang membuat Manifly lebih berguna."
+      />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <SectionCard title="Kirim masukan" className="h-fit">
+          <form onSubmit={submit} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Jenis" htmlFor="feedback-type">
+                <Select
+                  id="feedback-type"
+                  value={type}
+                  onValueChange={(value) => setType(value as FeedbackEntry["type"])}
+                  options={TYPES}
+                />
+              </Field>
+              <Field label="Tentang" htmlFor="feedback-area">
+                <Select
+                  id="feedback-area"
+                  value={area}
+                  onValueChange={setArea}
+                  options={AREAS}
+                />
+              </Field>
+            </div>
+            <Field
+              label="Pesan"
+              htmlFor="feedback-message"
+              error={error}
+              hint={
+                message.length > MAX_MESSAGE * 0.8
+                  ? `${message.length} dari ${MAX_MESSAGE} karakter`
+                  : undefined
+              }
+            >
+              <Textarea
+                id="feedback-message"
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                maxLength={MAX_MESSAGE}
+                rows={6}
+                placeholder="Apa yang terjadi, atau perubahan apa yang kamu harapkan?"
+              />
+            </Field>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <fieldset>
+                <legend className="float-left text-sm font-medium">
+                  Seberapa puas?{" "}
+                  <span className="font-normal text-muted-foreground">(opsional)</span>
+                </legend>
+                <div className="-ml-2 flex clear-both">
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <button
+                      type="button"
+                      key={value}
+                      aria-label={`${value} bintang`}
+                      aria-pressed={rating === value}
+                      onClick={() => setRating(rating === value ? undefined : value)}
+                      className="focus-ring flex h-11 w-10 items-center justify-center rounded-xl"
+                    >
+                      <Star
+                        className={cn(
+                          "h-5 w-5",
+                          rating && value <= rating
+                            ? "fill-amber-400 text-amber-500"
+                            : "text-muted-foreground",
+                        )}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {file ? (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted pl-3 text-sm">
+                  <span className="truncate">{file.name}</span>
+                  <button
+                    type="button"
+                    aria-label="Hapus gambar"
+                    onClick={() => setFile(null)}
+                    className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </span>
+              ) : (
+                <label className="focus-ring inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-muted">
+                  <Paperclip className="h-4 w-4" /> Lampirkan gambar
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const chosen = event.target.files?.[0] ?? null;
+                      event.target.value = "";
+                      if (chosen && chosen.size > MAX_FILE_BYTES)
+                        showToast("Ukuran gambar maksimal 5 MB", { error: true });
+                      else setFile(chosen);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            <label className="flex cursor-pointer items-center gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(event) => setConsent(event.target.checked)}
+                className="h-5 w-5 accent-primary"
+              />
+              Boleh hubungi saya kalau butuh detail.
+            </label>
+            <Button type="submit" disabled={busy} className="w-full sm:w-auto">
+              {busy ? "Mengirim…" : "Kirim masukan"}
+            </Button>
+          </form>
+        </SectionCard>
+
+        <section aria-label="Masukanmu">
+          <h3 className="mb-2 text-sm font-bold text-muted-foreground">Masukanmu</h3>
+          {entries.length === 0 ? (
+            <EmptyState
+              icon={<MessageCircleMore className="h-5 w-5" />}
+              title="Belum ada masukan"
+              description="Kiriman dan balasan dari tim muncul di sini."
+            />
+          ) : (
+            <ul className="space-y-3">
+              {entries.map((entry) => (
+                <li key={entry.id} className="mf-card rounded-2xl border border-border bg-card p-4">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {areaLabel(entry.area)} · {formatDay(entry.createdAt)}
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-1 font-bold",
+                        entry.status === "completed"
+                          ? "bg-brand-lime text-brand-navy"
+                          : "bg-muted text-foreground",
+                      )}
+                    >
+                      {STATUSES[entry.status]}
+                    </span>
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm">{entry.message}</p>
+                  {entry.replies?.map((reply) => (
+                    <div key={reply.id} className="mt-3 rounded-2xl bg-muted/70 p-3 text-sm">
+                      <p className="font-bold">{reply.author}</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words">{reply.message}</p>
+                    </div>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
 }

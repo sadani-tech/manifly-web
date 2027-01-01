@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { TransactionFilters } from "@/lib/types";
+import type { TransactionFilters, TransactionSort } from "@/lib/types";
 import { transactionsApi, type ApiTransaction } from "@/lib/api";
 
 export type Transaction = ApiTransaction;
@@ -9,6 +9,7 @@ type NewTransaction = Omit<ApiTransaction, "id" | "createdAt" | "updatedAt" | "c
 interface TransactionState {
   transactions: Transaction[];
   filters: TransactionFilters;
+  sort: TransactionSort;
   loading: boolean;
   hasLoaded: boolean;
 
@@ -19,7 +20,10 @@ interface TransactionState {
   deleteMany: (ids: string[]) => Promise<void>;
 
   setFilters: (patch: Partial<TransactionFilters>) => void;
+  /** Start from a clean slate, e.g. when another page links to a subset. */
+  replaceFilters: (filters: TransactionFilters) => void;
   resetFilters: () => void;
+  setSort: (sort: TransactionSort) => void;
   clearAll: () => void;
 }
 
@@ -28,6 +32,7 @@ const DEFAULT_FILTERS: TransactionFilters = { type: "all" };
 export const useTransactionStore = create<TransactionState>()((set) => ({
   transactions: [],
   filters: DEFAULT_FILTERS,
+  sort: "date_desc",
   loading: false,
   hasLoaded: false,
 
@@ -72,6 +77,9 @@ export const useTransactionStore = create<TransactionState>()((set) => ({
   },
 
   setFilters: (patch) => set((state) => ({ filters: { ...state.filters, ...patch } })),
+  replaceFilters: (filters) => set({ filters: { ...DEFAULT_FILTERS, ...filters } }),
   resetFilters: () => set({ filters: DEFAULT_FILTERS }),
-  clearAll: () => set({ transactions: [], hasLoaded: false }),
+  setSort: (sort) => set({ sort }),
+  clearAll: () =>
+    set({ transactions: [], hasLoaded: false, filters: DEFAULT_FILTERS, sort: "date_desc" }),
 }));

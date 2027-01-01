@@ -1,300 +1,307 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, Loader2, User, KeyRound, Trash2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { SectionCard } from "@/components/dashboard/SectionCard";
+import { Field } from "@/components/shared/Field";
+import { FormActions } from "@/components/shared/FormActions";
+import { Modal } from "@/components/shared/Modal";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
+import { apiAssetUrl, profileApi } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
-import { useTransactionStore } from "@/store/transactionStore";
-import { useCategoryStore } from "@/store/categoryStore";
-import { profileApi, ApiError, apiAssetUrl } from "@/lib/api";
+import { clearSessionData } from "@/store/clearSessionData";
+import { showToast } from "@/store/toastStore";
 
-function getInitials(name: string): string {
-  return name
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+
+const messageOf = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;
+
+const initials = (name: string) =>
+  name
     .split(" ")
     .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
-}
+    .map((word) => word[0]?.toUpperCase() ?? "")
+    .join("");
 
 export default function ProfilePage() {
-  const router = useRouter();
-  const { user, setAuth, token, logout } = useAuthStore();
-  const clearTx = useTransactionStore((s) => s.clearAll);
-  const clearCat = useCategoryStore((s) => s.clearAll);
-  const avatarInput = useRef<HTMLInputElement>(null);
-  const [avatarLoading, setAvatarLoading] = useState(false);
-  const [avatarError, setAvatarError] = useState("");
-
-  const updateAvatar = async (file?: File) => {
-    if (!file) return;
-    setAvatarError("");
-    if (file.size > 5 * 1024 * 1024) {
-      setAvatarError("Ukuran avatar maksimal 5 MB");
-      return;
-    }
-    setAvatarLoading(true);
-    try {
-      const updated = await profileApi.uploadAvatar(file);
-      if (token) setAuth(updated, token);
-    } catch (error) {
-      setAvatarError(error instanceof ApiError ? error.message : "Avatar gagal diunggah");
-    } finally {
-      setAvatarLoading(false);
-      if (avatarInput.current) avatarInput.current.value = "";
-    }
-  };
-
-  const removeAvatar = async () => {
-    setAvatarLoading(true);
-    setAvatarError("");
-    try {
-      const updated = await profileApi.deleteAvatar();
-      if (token) setAuth(updated, token);
-    } catch (error) {
-      setAvatarError(error instanceof ApiError ? error.message : "Avatar gagal dihapus");
-    } finally {
-      setAvatarLoading(false);
-    }
-  };
-
-  // ── Edit name ──────────────────────────────────────────────────────────────
-  const [nameValue, setNameValue] = useState(user?.name ?? "");
-  const [nameLoading, setNameLoading] = useState(false);
-  const [nameError, setNameError] = useState("");
-  const [nameSuccess, setNameSuccess] = useState(false);
-
-  const handleUpdateName = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setNameError("");
-    setNameSuccess(false);
-    setNameLoading(true);
-    try {
-      const updated = await profileApi.updateName(nameValue.trim());
-      if (token && user) setAuth({ ...user, name: updated.name }, token);
-      setNameSuccess(true);
-    } catch (err) {
-      setNameError(err instanceof ApiError ? err.message : "Terjadi kesalahan");
-    } finally {
-      setNameLoading(false);
-    }
-  };
-
-  // ── Change password ────────────────────────────────────────────────────────
-  const [pwForm, setPwForm] = useState({ old: "", new: "", confirm: "" });
-  const [pwLoading, setPwLoading] = useState(false);
-  const [pwError, setPwError] = useState("");
-  const [pwSuccess, setPwSuccess] = useState(false);
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwError("");
-    setPwSuccess(false);
-    if (pwForm.new !== pwForm.confirm) {
-      setPwError("Konfirmasi password tidak cocok");
-      return;
-    }
-    if (pwForm.new.length < 8) {
-      setPwError("Password baru minimal 8 karakter");
-      return;
-    }
-    setPwLoading(true);
-    try {
-      await profileApi.changePassword(pwForm.old, pwForm.new);
-      setPwForm({ old: "", new: "", confirm: "" });
-      setPwSuccess(true);
-    } catch (err) {
-      setPwError(err instanceof ApiError ? err.message : "Terjadi kesalahan");
-    } finally {
-      setPwLoading(false);
-    }
-  };
-
-  // ── Delete account ─────────────────────────────────────────────────────────
-  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("");
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-
-  const handleDeleteAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (deleteConfirmEmail !== user?.email) {
-      setDeleteError("Email tidak sesuai");
-      return;
-    }
-    setDeleteLoading(true);
-    try {
-      await profileApi.deleteAccount();
-      clearTx();
-      clearCat();
-      logout();
-      router.replace("/login");
-    } catch (err) {
-      setDeleteError(err instanceof ApiError ? err.message : "Terjadi kesalahan");
-      setDeleteLoading(false);
-    }
-  };
-
+  const user = useAuthStore((state) => state.user);
+  const [deleting, setDeleting] = useState(false);
   if (!user) return null;
 
   return (
-    <div className="max-w-xl space-y-8">
-      {/* Avatar + info */}
-      <section className="flex items-center gap-4">
-        <div className="relative h-20 w-20 shrink-0">
+    <div className="max-w-2xl space-y-4 sm:space-y-5">
+      <PageHeader title="Profil & keamanan" description={user.email} />
+      <ProfileCard />
+      <PasswordCard />
+      <SectionCard title="Hapus akun">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            Akun dan semua catatanmu hilang permanen.
+          </p>
+          <Button variant="outline" className="text-destructive" onClick={() => setDeleting(true)}>
+            Hapus akun
+          </Button>
+        </div>
+      </SectionCard>
+      <Modal
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title="Hapus akun?"
+        description="Semua transaksi, pocket, dan pengaturan dihapus. Ini tidak bisa dibatalkan."
+      >
+        <DeleteForm email={user.email} onClose={() => setDeleting(false)} />
+      </Modal>
+    </div>
+  );
+}
+
+function ProfileCard() {
+  const { user, token, setAuth } = useAuthStore();
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(user?.name ?? "");
+  const [savingName, setSavingName] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  if (!user) return null;
+
+  const changeAvatar = async (file?: File) => {
+    if (file && file.size > MAX_AVATAR_BYTES) {
+      showToast("Ukuran foto maksimal 5 MB", { error: true });
+      return;
+    }
+    setSavingAvatar(true);
+    try {
+      const updated = file ? await profileApi.uploadAvatar(file) : await profileApi.deleteAvatar();
+      if (token) setAuth(updated, token);
+      showToast(file ? "Foto profil diganti" : "Foto profil dihapus");
+    } catch (error) {
+      showToast(messageOf(error, "Foto gagal disimpan"), { error: true });
+    } finally {
+      setSavingAvatar(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+
+  const saveName = async (event: FormEvent) => {
+    event.preventDefault();
+    setSavingName(true);
+    try {
+      const updated = await profileApi.updateName(name.trim());
+      if (token) setAuth({ ...user, name: updated.name }, token);
+      showToast("Nama disimpan");
+    } catch (error) {
+      showToast(messageOf(error, "Nama gagal disimpan"), { error: true });
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  return (
+    <SectionCard title="Profil">
+      <div className="mb-5 flex items-center gap-4">
+        <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl">
           {user.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={apiAssetUrl(user.avatarUrl) ?? ""} alt="Avatar profil" className="h-20 w-20 rounded-2xl object-cover" />
+            <img
+              src={apiAssetUrl(user.avatarUrl) ?? ""}
+              alt="Foto profil"
+              className="h-full w-full object-cover"
+            />
           ) : (
-            <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-primary text-xl font-bold text-primary-foreground">
-              {getInitials(user.name)}
+            <div className="flex h-full w-full items-center justify-center bg-brand-lime text-xl font-bold text-brand-navy">
+              {initials(user.name)}
             </div>
           )}
-          {avatarLoading ? <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/50 text-white"><Loader2 className="h-5 w-5 animate-spin" /></span> : null}
+          {savingAvatar ? (
+            <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-white">
+              <Loader2 className="h-5 w-5 animate-spin" />
+            </span>
+          ) : null}
         </div>
         <div>
-          <p className="text-lg font-semibold">{user.name}</p>
-          <p className="text-sm text-muted-foreground">{user.email}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <input ref={avatarInput} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={(event) => void updateAvatar(event.target.files?.[0])} />
-            <button type="button" disabled={avatarLoading} onClick={() => avatarInput.current?.click()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold hover:bg-accent">
-              <Camera className="h-3.5 w-3.5" /> Ganti avatar
-            </button>
-            {user.avatarUrl ? <button type="button" disabled={avatarLoading} onClick={() => void removeAvatar()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs text-destructive hover:bg-destructive/10"><X className="h-3.5 w-3.5" /> Hapus</button> : null}
-          </div>
-          {avatarError ? <p className="mt-2 text-xs text-destructive">{avatarError}</p> : null}
-        </div>
-      </section>
-
-      {/* Edit name */}
-      <section className="rounded-xl border border-border bg-card p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <User className="h-4 w-4 text-muted-foreground" />
-          <h2 className="font-semibold">Nama Tampilan</h2>
-        </div>
-        <form onSubmit={handleUpdateName} className="space-y-3">
-          {nameError && (
-            <p className="text-sm text-destructive">{nameError}</p>
-          )}
-          {nameSuccess && (
-            <p className="text-sm text-green-600 dark:text-green-400">Nama berhasil diperbarui</p>
-          )}
-          <input
-            type="text"
-            required
-            value={nameValue}
-            onChange={(e) => { setNameValue(e.target.value); setNameSuccess(false); }}
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-            placeholder="Nama kamu"
-          />
-          <button
-            type="submit"
-            disabled={nameLoading || nameValue.trim() === user.name}
-            className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
-          >
-            {nameLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Simpan Nama
-          </button>
-        </form>
-      </section>
-
-      {/* Change password */}
-      <section className="rounded-xl border border-border bg-card p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-muted-foreground" />
-          <h2 className="font-semibold">Ganti Password</h2>
-        </div>
-        <form onSubmit={handleChangePassword} className="space-y-3">
-          {pwError && <p className="text-sm text-destructive">{pwError}</p>}
-          {pwSuccess && (
-            <p className="text-sm text-green-600 dark:text-green-400">Password berhasil diganti</p>
-          )}
-          <input
-            type="password"
-            required
-            placeholder="Password lama"
-            value={pwForm.old}
-            onChange={(e) => { setPwForm((f) => ({ ...f, old: e.target.value })); setPwSuccess(false); }}
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            placeholder="Password baru (min. 8 karakter)"
-            value={pwForm.new}
-            onChange={(e) => setPwForm((f) => ({ ...f, new: e.target.value }))}
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <input
-            type="password"
-            required
-            placeholder="Konfirmasi password baru"
-            value={pwForm.confirm}
-            onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))}
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <button
-            type="submit"
-            disabled={pwLoading}
-            className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
-          >
-            {pwLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Ganti Password
-          </button>
-        </form>
-      </section>
-
-      {/* Delete account */}
-      <section className="rounded-xl border border-destructive/40 bg-card p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Trash2 className="h-4 w-4 text-destructive" />
-          <h2 className="font-semibold text-destructive">Hapus Akun</h2>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Akun dan semua data kamu akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.
-        </p>
-        {!showDeleteDialog ? (
-          <button
-            onClick={() => setShowDeleteDialog(true)}
-            className="rounded-lg border border-destructive px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors"
-          >
-            Hapus Akun Saya
-          </button>
-        ) : (
-          <form onSubmit={handleDeleteAccount} className="space-y-3">
-            {deleteError && <p className="text-sm text-destructive">{deleteError}</p>}
-            <p className="text-sm text-muted-foreground">
-              Ketik email kamu <strong className="break-all">{user.email}</strong> untuk konfirmasi:
-            </p>
+          <div className="flex flex-wrap gap-2">
             <input
-              type="email"
-              required
-              placeholder={user.email}
-              value={deleteConfirmEmail}
-              onChange={(e) => { setDeleteConfirmEmail(e.target.value); setDeleteError(""); }}
-              className="w-full rounded-lg border border-destructive bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-destructive"
+              ref={input}
+              type="file"
+              hidden
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void changeAvatar(file);
+              }}
             />
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                disabled={deleteLoading || deleteConfirmEmail !== user.email}
-                className="flex items-center gap-2 rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-white hover:bg-destructive/90 disabled:opacity-60 transition-colors"
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={savingAvatar}
+              onClick={() => input.current?.click()}
+            >
+              Ganti foto
+            </Button>
+            {user.avatarUrl ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={savingAvatar}
+                onClick={() => void changeAvatar()}
               >
-                {deleteLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                Ya, Hapus Akun
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowDeleteDialog(false); setDeleteConfirmEmail(""); setDeleteError(""); }}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent transition-colors"
-              >
-                Batal
-              </button>
-            </div>
-          </form>
-        )}
-      </section>
-    </div>
+                Hapus foto
+              </Button>
+            ) : null}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">JPG, PNG, atau WebP, maksimal 5 MB.</p>
+        </div>
+      </div>
+      <form onSubmit={saveName} className="flex items-end gap-2">
+        <Field label="Nama" htmlFor="profile-name" className="flex-1">
+          <Input
+            id="profile-name"
+            autoComplete="name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </Field>
+        <Button
+          type="submit"
+          disabled={savingName || !name.trim() || name.trim() === user.name}
+        >
+          Simpan
+        </Button>
+      </form>
+    </SectionCard>
+  );
+}
+
+function PasswordCard() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ field: "current" | "next" | "repeat"; text: string } | null>(
+    null,
+  );
+  const errorFor = (field: "current" | "next" | "repeat") =>
+    error?.field === field ? error.text : null;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (next.length < 8) {
+      setError({ field: "next", text: "Minimal 8 karakter." });
+      return;
+    }
+    if (next !== repeat) {
+      setError({ field: "repeat", text: "Belum sama dengan kata sandi baru." });
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await profileApi.changePassword(current, next);
+      setCurrent("");
+      setNext("");
+      setRepeat("");
+      showToast("Kata sandi diganti");
+    } catch (reason) {
+      setError({ field: "current", text: messageOf(reason, "Kata sandi gagal diganti") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SectionCard title="Kata sandi">
+      <form onSubmit={submit} className="space-y-4">
+        <Field
+          label="Kata sandi sekarang"
+          htmlFor="password-current"
+          error={errorFor("current")}
+        >
+          <PasswordInput
+            id="password-current"
+            autoComplete="current-password"
+            value={current}
+            onChange={(event) => setCurrent(event.target.value)}
+          />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Kata sandi baru"
+            htmlFor="password-next"
+            hint="Minimal 8 karakter."
+            error={errorFor("next")}
+          >
+            <PasswordInput
+              id="password-next"
+              autoComplete="new-password"
+              value={next}
+              onChange={(event) => setNext(event.target.value)}
+            />
+          </Field>
+          <Field
+            label="Ulangi kata sandi baru"
+            htmlFor="password-repeat"
+            error={errorFor("repeat")}
+          >
+            <PasswordInput
+              id="password-repeat"
+              autoComplete="new-password"
+              value={repeat}
+              onChange={(event) => setRepeat(event.target.value)}
+            />
+          </Field>
+        </div>
+        <Button type="submit" disabled={busy || !current || !next || !repeat}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Ganti kata sandi
+        </Button>
+      </form>
+    </SectionCard>
+  );
+}
+
+function DeleteForm({ email, onClose }: { email: string; onClose: () => void }) {
+  const router = useRouter();
+  const logout = useAuthStore((state) => state.logout);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (typed !== email) return;
+    setBusy(true);
+    try {
+      await profileApi.deleteAccount();
+      clearSessionData();
+      logout();
+      router.replace("/login");
+    } catch (reason) {
+      setError(messageOf(reason, "Akun gagal dihapus"));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <Field label={`Ketik ${email} untuk melanjutkan`} htmlFor="delete-email" error={error}>
+        <Input
+          id="delete-email"
+          type="email"
+          autoComplete="off"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+      </Field>
+      <FormActions
+        onCancel={onClose}
+        submitting={busy}
+        disabled={typed !== email}
+        submitLabel="Hapus akun"
+      />
+    </form>
   );
 }

@@ -1,79 +1,80 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { CategoryBadge } from "@/components/categories/CategoryBadge";
-import { EmptyState } from "@/components/shared/EmptyState";
+import { EntryIcon } from "@/components/transactions/EntryIcon";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCategories } from "@/hooks/useCategories";
-import { useTransactions } from "@/hooks/useTransactions";
 import { useCurrency } from "@/hooks/useCurrency";
-import { formatDate } from "@/lib/utils";
+import {
+  entryLabel,
+  entryTitle,
+  isManagedEntry,
+  useTransactions,
+} from "@/hooks/useTransactions";
+import { dayHeading } from "@/lib/listing";
+import { cn } from "@/lib/utils";
+import { useTransactionStore } from "@/store/transactionStore";
 
+const VISIBLE_ROWS = 5;
+
+/** Latest entries; each opens its edit form on the transactions page. */
 export const RecentTransactions: React.FC = () => {
   const { transactions } = useTransactions();
   const { getCategory } = useCategories();
   const { fmtSigned } = useCurrency();
-  const recent = transactions.slice(0, 5);
+  const hasLoaded = useTransactionStore((state) => state.hasLoaded);
 
-  if (recent.length === 0) {
+  if (!hasLoaded)
     return (
-      <EmptyState
-        title="Belum ada transaksi"
-        description="Mulai dengan menambahkan pemasukan atau pengeluaran pertama kamu."
-        action={
-          <Link href="/transactions">
-            <Button size="sm">Tambah transaksi</Button>
-          </Link>
-        }
-      />
+      <div role="status" aria-label="Memuat transaksi" className="space-y-2">
+        {[0, 1, 2].map((key) => (
+          <Skeleton key={key} className="h-12" />
+        ))}
+      </div>
     );
-  }
+
+  if (transactions.length === 0)
+    return (
+      <p className="rounded-xl bg-muted/50 px-4 py-8 text-center text-sm text-muted-foreground">
+        Belum ada transaksi. Ketik yang pertama di kolom Catat cepat.
+      </p>
+    );
 
   return (
-    <ul className="divide-y divide-border">
-      {recent.map((tx) => {
-        const cat = getCategory(tx.categoryId);
-        const isIncome = tx.type === "income";
+    <ul className="-mx-2">
+      {transactions.slice(0, VISIBLE_ROWS).map((tx) => {
+        const category = getCategory(tx.categoryId);
+        const label = entryLabel(tx, category?.name);
+        const managed = isManagedEntry(tx);
         return (
-          <li
-            key={tx.id}
-            className="group -mx-2 flex items-center gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-muted/55"
-          >
-            <div
-              className={
-                isIncome
-                  ? "flex h-10 w-10 items-center justify-center rounded-xl bg-income-soft text-income transition-transform group-hover:-rotate-3 group-hover:scale-105"
-                  : "flex h-10 w-10 items-center justify-center rounded-xl bg-expense-soft text-expense transition-transform group-hover:rotate-3 group-hover:scale-105"
-              }
-              aria-hidden
+          <li key={tx.id}>
+            <Link
+              href={managed ? "/transactions" : `/transactions?edit=${tx.id}`}
+              className="focus-ring flex min-h-14 items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-muted/60"
             >
-              {isIncome ? (
-                <ArrowUpRight className="h-4 w-4" />
-              ) : (
-                <ArrowDownLeft className="h-4 w-4" />
-              )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">
-                {tx.notes || cat?.name || "Transaksi"}
-              </p>
-              <div className="flex items-center gap-2 mt-0.5">
-                {cat ? <CategoryBadge category={cat} /> : null}
-                <span className="text-xs text-muted-foreground">
-                  {formatDate(tx.date)}
+              <EntryIcon tx={tx} category={category} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">
+                  {entryTitle(tx, category?.name)}
                 </span>
-              </div>
-            </div>
-            <div
-              className={
-                isIncome
-                  ? "text-sm font-semibold tabular-nums text-income"
-                  : "text-sm font-semibold tabular-nums text-expense"
-              }
-            >
-              {fmtSigned(tx.amount, tx.type, tx.currency ?? undefined)}
-            </div>
+                <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                  {tx.notes ? `${label} · ` : ""}
+                  {dayHeading(tx.date)}
+                </span>
+              </span>
+              <span
+                className={cn(
+                  "shrink-0 text-sm font-bold tabular-nums",
+                  managed
+                    ? "text-muted-foreground"
+                    : tx.type === "income"
+                      ? "text-income"
+                      : "text-expense",
+                )}
+              >
+                {fmtSigned(tx.amount, tx.type, tx.currency ?? undefined)}
+              </span>
+            </Link>
           </li>
         );
       })}

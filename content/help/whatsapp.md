@@ -19,13 +19,13 @@ Buka [halaman fitur](/settings/whatsapp), ikuti petunjuk pada layar, lalu periks
 
 ## Cara pakai di WhatsApp
 Kirim screenshot pembayaran dengan caption opsional seperti `dari BCA` atau `bayar makan`. Manifly akan membaca nominal, tanggal, merchant, dan status pembayaran, lalu meminta konfirmasi sebelum menyimpan transaksi.
-Contoh perintah selalu mengikuti daftar perintah aktif. Buka Settings → WhatsApp → Perintah untuk menyalin contoh yang sesuai.
+Contoh perintah selalu mengikuti daftar perintah aktif. Buka Pengaturan → WhatsApp → Perintah untuk menyalin contoh yang sesuai.
 
-## Batas plan
-Ketersediaan dan kuota mengikuti plan aktifmu. Cek Settings → Membership atau kirim `kuota` di WhatsApp.
+## Batas paket
+Ketersediaan dan kuota mengikuti paketmu. Cek Pengaturan → Membership atau kirim `kuota` di WhatsApp.
 
 ## Pertanyaan umum
 Jika hasil belum sesuai, pastikan pocket aktif dan periode yang dipilih sudah benar. Untuk aksi sensitif, Manifly akan meminta konfirmasi.
 
 ## Artikel terkait
-Lihat juga [Mulai dengan Manifly](/help/mulai), [WhatsApp](/help/whatsapp), dan [Help dan Feedback](/help/help-feedback).
+Lihat juga [Mulai dengan Manifly](/help/mulai), [WhatsApp](/help/whatsapp), dan [Bantuan dan masukan](/help/help-feedback).

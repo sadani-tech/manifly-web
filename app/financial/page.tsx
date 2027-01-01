@@ -1,21 +1,72 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowRight, BarChart3, HeartPulse, Landmark, Target, WandSparkles } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
-import { experienceApi, type FinancialSummary } from "@/lib/api";
+import { LinkList } from "@/components/shared/LinkList";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { useCurrency } from "@/hooks/useCurrency";
+import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
+import { experienceApi, netWorthApi, type ApiNetWorth, type FinancialSummary } from "@/lib/api";
+import { FINANCIAL_ITEMS } from "@/lib/constants";
+import { pocketMoney } from "@/lib/pockets";
 
-const features = [
-  { href: "/analytics", title: "Analytics", description: "Pahami pola arus kas", icon: BarChart3, value: (data: FinancialSummary) => `${new Intl.NumberFormat("id-ID", { notation: "compact" }).format(data.analytics.expense30Days)} keluar / 30 hari` },
-  { href: "/financial-health", title: "Health", description: "Kesehatan finansial kamu", icon: HeartPulse, value: (data: FinancialSummary) => data.health?.score == null ? "Belum cukup data" : `Skor ${data.health.score}/100` },
-  { href: "/plan", title: "Plan", description: "Goal, forecast, dan langganan", icon: Target, value: (data: FinancialSummary) => data.plan ? `${data.plan.name} · ${data.plan.percentage}%` : "Belum ada goal aktif" },
-  { href: "/net-worth", title: "Net Worth", description: "Aset dikurangi kewajiban", icon: Landmark, value: (data: FinancialSummary) => data.netWorth ? new Intl.NumberFormat("id-ID", { style: "currency", currency: data.netWorth.currency, maximumFractionDigits: 0 }).format(data.netWorth.total) : "Belum ada snapshot" },
-  { href: "/smart-rules", title: "Smart Rules", description: "Rapikan transaksi otomatis", icon: WandSparkles, value: (data: FinancialSummary) => `${data.smartRules.activeCount} aturan aktif` },
-] as const;
+const DESCRIPTIONS: Record<(typeof FINANCIAL_ITEMS)[number]["href"], string> = {
+  "/analytics": "Ke mana uangmu pergi",
+  "/financial-health": "Seberapa sehat keuanganmu",
+  "/plan": "Perkiraan saldo, target, dan langganan",
+  "/net-worth": "Yang kamu punya dikurangi yang harus dibayar",
+  "/smart-rules": "Transaksi masuk kategori sendiri",
+};
 
 export default function FinancialPage() {
+  const { fmt } = useCurrency();
+  const ledgerCurrency = useLedgerCurrency();
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
-  useEffect(() => { experienceApi.financialSummary().then(setSummary).catch(() => setSummary(null)); }, []);
-  return <div className="space-y-6 sm:space-y-8"><header><p className="text-xs font-black uppercase tracking-[0.16em] text-kicker">Financial</p><h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Pahami uangmu, rencanakan langkahmu</h2><p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">Satu tempat untuk otomatisasi, perencanaan, kekayaan bersih, analisis, dan kesehatan finansial.</p></header><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{features.map(({ href, title, description, icon: Icon, value }) => <Link key={href} href={href} className="group focus-ring rounded-[1.4rem]"><Card className="h-full transition-transform group-hover:-translate-y-1"><CardContent className="flex min-h-44 flex-col p-5 sm:p-6"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-lime text-brand-navy"><Icon className="h-5 w-5" /></span><h3 className="mt-4 text-xl font-black">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{description}</p><div className="mt-auto flex items-end justify-between gap-3 pt-5"><p className="text-sm font-bold">{summary ? value(summary) : "Memuat ringkasan…"}</p><ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-1" /></div></CardContent></Card></Link>)}</div></div>;
+  // The summary only holds the last saved value; this one matches its page.
+  const [netWorth, setNetWorth] = useState<ApiNetWorth | null>(null);
+  useEffect(() => {
+    experienceApi
+      .financialSummary()
+      .then(setSummary)
+      .catch(() => setSummary(null));
+    netWorthApi
+      .get()
+      .then(setNetWorth)
+      .catch(() => setNetWorth(null));
+  }, []);
+
+  const status = (href: (typeof FINANCIAL_ITEMS)[number]["href"]) => {
+    if (href === "/net-worth")
+      return netWorth ? pocketMoney(netWorth.netWorth, netWorth.currency) : undefined;
+    if (!summary) return undefined;
+    switch (href) {
+      case "/analytics":
+        return `${fmt(summary.analytics.expense30Days, { from: ledgerCurrency, compact: true })} / 30 hari`;
+      case "/financial-health":
+        return summary.health?.score == null ? undefined : `${summary.health.score}/100`;
+      case "/plan":
+        return summary.plan ? `${Math.round(summary.plan.percentage)}%` : undefined;
+      case "/smart-rules":
+        return summary.smartRules.activeCount
+          ? `${summary.smartRules.activeCount} aktif`
+          : undefined;
+    }
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        kicker="Gambaran besar"
+        title="Keuangan"
+        description="Pahami uangmu, lalu rencanakan langkah berikutnya."
+      />
+      <LinkList
+        label="Fitur keuangan"
+        items={FINANCIAL_ITEMS.map((item) => ({
+          ...item,
+          description: DESCRIPTIONS[item.href],
+          status: status(item.href),
+        }))}
+      />
+    </div>
+  );
 }

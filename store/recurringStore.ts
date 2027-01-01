@@ -5,6 +5,8 @@ import {
   type CreateRecurringInput,
   type UpdateRecurringInput,
 } from "@/lib/api";
+import { missedRuns, nextRun } from "@/lib/recurring";
+import { todayISO } from "@/lib/utils";
 
 interface RecurringState {
   recurrings: ApiRecurring[];
@@ -22,7 +24,7 @@ interface RecurringState {
   clearAll: () => void;
 }
 
-export const useRecurringStore = create<RecurringState>()((set) => ({
+export const useRecurringStore = create<RecurringState>()((set, get) => ({
   recurrings: [],
   loading: false,
   hasLoaded: false,
@@ -52,7 +54,14 @@ export const useRecurringStore = create<RecurringState>()((set) => ({
   },
 
   toggleActive: async (id, isActive) => {
-    const updated = await recurringApi.update(id, { isActive });
+    // Runs missed while paused are skipped, not recorded all at once.
+    const item = get().recurrings.find((entry) => entry.id === id);
+    const skipped = item && isActive ? missedRuns({ ...item, isActive: true }, todayISO()) : [];
+    const last = skipped.at(-1);
+    const updated = await recurringApi.update(id, {
+      isActive,
+      ...(item && last ? { nextRunDate: last === todayISO() ? last : nextRun(last, item) } : {}),
+    });
     set((state) => ({
       recurrings: state.recurrings.map((r) => (r.id === id ? updated : r)),
     }));

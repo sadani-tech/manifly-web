@@ -2,59 +2,82 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowDownLeft,
-  ArrowRight,
-  ArrowUpRight,
-  Activity,
-  Plus,
-  Sparkles,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { SummaryCard } from "@/components/dashboard/SummaryCard";
-import { CategoryPieChart } from "@/components/dashboard/CategoryPieChart";
-import { RecentTransactions } from "@/components/dashboard/RecentTransactions";
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, HeartPulse } from "lucide-react";
 import { BalanceHero } from "@/components/dashboard/BalanceHero";
+import { BudgetOverviewWidget } from "@/components/dashboard/BudgetOverviewWidget";
+import { CategoryPieChart } from "@/components/dashboard/CategoryPieChart";
+import { DueRecurringCard } from "@/components/dashboard/DueRecurringCard";
+import { RecentTransactions } from "@/components/dashboard/RecentTransactions";
+import { SectionCard } from "@/components/dashboard/SectionCard";
+import { SummaryCard } from "@/components/dashboard/SummaryCard";
+import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
+import { QuickEntryCard } from "@/components/quick-entry/QuickEntryCard";
+import { Chip, ChipRow } from "@/components/shared/ListControls";
+import { WhatsappConnectBanner } from "@/components/whatsapp/WhatsappConnectBanner";
 import { useAnalytics } from "@/hooks/useAnalytics";
-import { useAuthStore } from "@/store/authStore";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
-import { FlowBuddy } from "@/components/shared/FlowBuddy";
-import { financialHealthApi, type ApiFinancialHealth } from "@/lib/api";
-import { useAccountStore } from "@/store/accountStore";
 import { useTransactions } from "@/hooks/useTransactions";
-import { WhatsappConnectBanner } from "@/components/whatsapp/WhatsappConnectBanner";
-import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
+import { financialHealthApi, type ApiFinancialHealth } from "@/lib/api";
 import { v2Flags } from "@/lib/featureFlags";
-import { QuickEntryCard } from "@/components/quick-entry/QuickEntryCard";
+import { periodRange } from "@/lib/listing";
+import type { TransactionType } from "@/lib/types";
+import { useAccountStore } from "@/store/accountStore";
+import { useAuthStore } from "@/store/authStore";
+import { useTransactionStore } from "@/store/transactionStore";
+
+type SpendingPeriod = "month" | "lastMonth" | "all";
+
+const SPENDING_PERIODS: ReadonlyArray<{ key: SpendingPeriod; label: string }> = [
+  { key: "month", label: "Bulan ini" },
+  { key: "lastMonth", label: "Bulan lalu" },
+  { key: "all", label: "Semua" },
+];
 
 export default function DashboardPage() {
-  const { summary, expenseByCategory } = useAnalytics({ months: 6 });
   const user = useAuthStore((state) => state.user);
   const { fmt } = useCurrency();
   const ledgerCurrency = useLedgerCurrency();
-  const accounts = useAccountStore((state) => state.accounts);
-  const activeAccountId = useAccountStore((state) => state.activeAccountId);
-  const activeAccount = accounts.find(
-    (account) => account.id === activeAccountId,
+  const activeAccount = useAccountStore((state) =>
+    state.accounts.find((account) => account.id === state.activeAccountId),
   );
+  const replaceFilters = useTransactionStore((state) => state.replaceFilters);
   const { transactions } = useTransactions();
+  const loading = useTransactionStore((state) => !state.hasLoaded);
+
+  const inPeriod = useMemo(() => {
+    const within = (key: "month" | "lastMonth") => {
+      const { dateFrom, dateTo } = periodRange(key);
+      return transactions.filter((tx) => tx.date >= dateFrom && tx.date <= dateTo);
+    };
+    return { month: within("month"), lastMonth: within("lastMonth"), all: transactions };
+  }, [transactions]);
+
+  const { summary: allTime } = useAnalytics();
+  const { summary: thisMonth } = useAnalytics({ transactions: inPeriod.month });
+
+  // Early in a month there is little to draw yet: start on last month then.
+  const [chosenPeriod, setChosenPeriod] = useState<SpendingPeriod | null>(null);
+  const period =
+    chosenPeriod ??
+    (thisMonth.totalExpense > 0
+      ? "month"
+      : inPeriod.lastMonth.length > 0
+        ? "lastMonth"
+        : "all");
+  const { expenseByCategory } = useAnalytics({ transactions: inPeriod[period] });
+
   const ledgerBalance = useMemo(
     () =>
       (activeAccount?.openingBalance ?? 0) +
       transactions.reduce(
-        (total, transaction) =>
-          total +
-          (transaction.type === "income"
-            ? transaction.amount
-            : -transaction.amount),
+        (total, tx) => total + (tx.type === "income" ? tx.amount : -tx.amount),
         0,
       ),
     [activeAccount?.openingBalance, transactions],
   );
-  const [health, setHealth] = useState<ApiFinancialHealth | null>(null);
 
+  const [health, setHealth] = useState<ApiFinancialHealth | null>(null);
   useEffect(() => {
     financialHealthApi
       .get()
@@ -62,47 +85,19 @@ export default function DashboardPage() {
       .catch(() => setHealth(null));
   }, []);
 
+  const showMonth = (type: TransactionType) => () =>
+    replaceFilters({ type, ...periodRange("month") });
+
   return (
-    <div className="space-y-6 sm:space-y-8">
-      <WhatsappConnectBanner />
-      {v2Flags.help && <OnboardingChecklist />}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <FlowBuddy
-            className="hidden sm:inline-flex"
-            label="Manifly, penjaga uangmu"
-          />
-          <div className="min-w-0">
-            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-black uppercase tracking-[0.16em] text-foreground/55">
-              <Sparkles className="h-3.5 w-3.5 text-brand-lime [filter:drop-shadow(0_0_0.5px_#151515)]" />{" "}
-              Cek uangmu
-            </p>
-            <h2 className="truncate text-3xl font-black tracking-[-0.025em] text-foreground sm:text-4xl">
-              Halo, {user?.name?.split(" ")[0] ?? "teman"}!
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Pocket aktif: {activeAccount?.name ?? "memuat Pocket…"}
-              {activeAccount?.ownership === "shared"
-                ? ` · Shared · ${activeAccount.role}`
-                : ""}
-              .
-            </p>
-          </div>
-        </div>
-        <Link
-          href="/transactions"
-          className="hidden sm:inline-flex"
-          aria-disabled={activeAccount?.role === "viewer"}
-        >
-          <Button disabled={!activeAccount || activeAccount.role === "viewer"}>
-            <Plus className="h-4 w-4" /> Tambah transaksi
-          </Button>
-        </Link>
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <h1 className="truncate text-2xl font-bold tracking-[-0.025em] sm:text-3xl">
+        Halo, {user?.name?.split(" ")[0] ?? "teman"}!
+      </h1>
 
       <QuickEntryCard />
+      <DueRecurringCard />
 
-      <div className="motion-stagger grid gap-5 lg:grid-cols-5">
+      <div className="grid gap-5 sm:gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3">
           <BalanceHero
             balance={fmt(
@@ -110,107 +105,91 @@ export default function DashboardPage() {
                 ? activeAccount.type === "credit_card"
                   ? -Math.abs(ledgerBalance)
                   : ledgerBalance
-                : summary.totalBalance,
+                : allTime.totalBalance,
               { from: ledgerCurrency },
             )}
-            transactionCount={summary.transactionCount}
+            pocketName={activeAccount?.name ?? "Memuat…"}
+            transactionCount={allTime.transactionCount}
+            loading={loading}
           />
-          <p className="mt-2 text-xs text-muted-foreground">
-            Ringkasan ini hanya memakai data Pocket aktif. Ganti Pocket di
-            navigasi untuk melihat catatan lainnya.
-          </p>
         </div>
-
-        <div className="motion-stagger grid gap-5 sm:grid-cols-2 lg:col-span-2 lg:grid-cols-1">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:col-span-2 lg:grid-cols-1">
           <SummaryCard
-            label="Total pemasukan"
-            amount={summary.totalIncome}
-            from={ledgerCurrency}
-            tone="income"
-            icon={<ArrowUpRight className="h-4 w-4" />}
-            hint="Yang masuk, kita sambut baik-baik"
-          />
-          <SummaryCard
-            label="Total pengeluaran"
-            amount={summary.totalExpense}
+            label="Keluar bulan ini"
+            amount={thisMonth.totalExpense}
             from={ledgerCurrency}
             tone="expense"
+            loading={loading}
+            icon={<ArrowUpRight className="h-4 w-4" />}
+            hint={`Total ${fmt(allTime.totalExpense, { from: ledgerCurrency, compact: true })}`}
+            href="/transactions"
+            onClick={showMonth("expense")}
+          />
+          <SummaryCard
+            label="Masuk bulan ini"
+            amount={thisMonth.totalIncome}
+            from={ledgerCurrency}
+            tone="income"
+            loading={loading}
             icon={<ArrowDownLeft className="h-4 w-4" />}
-            hint="Yang keluar, tetap kita awasi"
+            hint={`Total ${fmt(allTime.totalIncome, { from: ledgerCurrency, compact: true })}`}
+            href="/transactions"
+            onClick={showMonth("income")}
           />
         </div>
       </div>
 
-      {health?.enabled && (
-        <Link href="/financial-health" className="block">
-          <Card className="neo-cutout interactive-lift border-brand-navy/15">
-            <CardContent className="grid min-h-28 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-4 p-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4 sm:p-6">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-lime text-brand-navy">
-                <Activity className="h-5 w-5" />
-              </span>
-              <div className="min-w-0 self-center">
-                <p className="font-black leading-tight">Kondisi keuangan</p>
-                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  Lihat faktor pembentuk skor dan langkah yang bisa dicoba.
-                </p>
-              </div>
-              <div className="col-span-2 flex items-baseline justify-between rounded-xl bg-muted/55 px-4 py-3 sm:col-span-1 sm:block sm:min-w-24 sm:bg-transparent sm:px-0 sm:py-0 sm:text-right">
-                <p className="display-number text-2xl font-black leading-none">
-                  {health.score ?? "—"}
-                </p>
-                <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">
-                  {health.score == null
-                    ? "Belum cukup data"
-                    : health.comparison?.change == null
-                      ? "dari 100"
-                      : `${health.comparison.change > 0 ? "+" : ""}${health.comparison.change} vs lalu`}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </Link>
-      )}
+      {v2Flags.help ? <OnboardingChecklist /> : null}
+      <WhatsappConnectBanner />
 
-      <div className="motion-stagger grid gap-5">
-        <Card className="neo-cutout interactive-lift overflow-hidden border-brand-navy/15 bg-accent">
-          <CardHeader>
-            <p className="w-fit rounded-full bg-brand-navy px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-brand-lime">
-              Peta pengeluaran
-            </p>
-            <CardTitle className="text-xl font-black tracking-[-0.025em]">
-              Pengeluaran paling besar
-            </CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Lihat polanya tanpa menghakimi kebiasaanmu.
-            </p>
-          </CardHeader>
-          <CardContent>
+      <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
+          <SectionCard title="Transaksi terbaru" href="/transactions">
+            <RecentTransactions />
+          </SectionCard>
+          <BudgetOverviewWidget />
+        </div>
+        <div className="min-w-0 space-y-4 sm:space-y-5">
+          <SectionCard title="Uang keluar ke mana" href="/analytics" linkLabel="Detail">
+            <ChipRow label="Periode pengeluaran" className="mb-4">
+              {SPENDING_PERIODS.map(({ key, label }) => (
+                <Chip
+                  key={key}
+                  active={period === key}
+                  onClick={() => setChosenPeriod(key)}
+                >
+                  {label}
+                </Chip>
+              ))}
+            </ChipRow>
             <CategoryPieChart data={expenseByCategory} />
-          </CardContent>
-        </Card>
+          </SectionCard>
+          {health?.enabled ? (
+            <Link
+              href="/financial-health"
+              className="focus-ring mf-card flex items-center gap-3 rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-muted/40 sm:px-5"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-lime text-brand-navy">
+                <HeartPulse className="h-5 w-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-bold">Kesehatan finansial</span>
+                <span className="block text-sm text-muted-foreground">
+                  {health.score == null
+                    ? "Belum cukup data untuk skor"
+                    : health.comparison?.change == null
+                      ? "Skor dari 100"
+                      : `${health.comparison.change > 0 ? "+" : ""}${health.comparison.change} dari periode lalu`}
+                </span>
+              </span>
+              {health.score == null ? null : (
+                <span className="display-number text-2xl font-black">{health.score}</span>
+              )}
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ) : null}
+        </div>
       </div>
-
-      <Card className="neo-cutout interactive-lift overflow-hidden border-brand-navy/15">
-        <CardHeader className="flex-row items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.14em] text-foreground/55">
-              Catatan terbaru
-            </p>
-            <CardTitle className="mt-1 text-xl font-black tracking-[-0.025em]">
-              Jejak uang terakhir
-            </CardTitle>
-          </div>
-          <Link
-            href="/transactions"
-            className="focus-ring wiggle-on-hover inline-flex items-center gap-1 rounded-xl bg-brand-lime px-3 py-1.5 text-xs font-black text-brand-navy transition-transform hover:-rotate-1 hover:scale-105"
-          >
-            Lihat semua <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </CardHeader>
-        <CardContent>
-          <RecentTransactions />
-        </CardContent>
-      </Card>
     </div>
   );
 }

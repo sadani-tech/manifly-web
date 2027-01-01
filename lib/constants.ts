@@ -130,42 +130,58 @@ export const DEFAULT_CATEGORIES: Category[] = [
   },
 ];
 
-export const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
-  { href: "/transactions", label: "Transactions", icon: "ArrowLeftRight" },
+/**
+ * App navigation. The sidebar and the phone menu both render these groups, so
+ * every destination has one name, one icon and one place.
+ */
+export const DAILY_ITEMS = [
+  { href: "/dashboard", label: "Beranda", icon: "LayoutDashboard" },
+  { href: "/transactions", label: "Transaksi", icon: "ArrowLeftRight" },
   { href: "/budget", label: "Budget", icon: "PiggyBank" },
-  { href: "/recurring", label: "Recurring", icon: "Repeat" },
-  { href: "/debts", label: "Debts", icon: "HandCoins" },
-  { href: "/import", label: "Import", icon: "ScanLine" },
-  { href: "/categories", label: "Categories", icon: "Tags" },
-  { href: "/financial", label: "Financial", icon: "ChartNoAxesCombined" },
-  { href: "/help", label: "Bantuan", icon: "CircleHelp" },
-  { href: "/settings", label: "Settings", icon: "Settings" },
+  { href: "/recurring", label: "Rutin", icon: "Repeat" },
+  { href: "/debts", label: "Utang", icon: "HandCoins" },
 ] as const;
 
 export const FINANCIAL_ITEMS = [
-  { href: "/analytics", label: "Analytics", icon: "BarChart3" },
-  { href: "/financial-health", label: "Health", icon: "HeartPulse" },
-  { href: "/plan", label: "Plan", icon: "Target" },
-  { href: "/net-worth", label: "Net Worth", icon: "Landmark" },
-  { href: "/smart-rules", label: "Smart Rules", icon: "WandSparkles" },
+  { href: "/analytics", label: "Analitik", icon: "BarChart3" },
+  { href: "/financial-health", label: "Kesehatan", icon: "HeartPulse" },
+  { href: "/plan", label: "Rencana", icon: "Target" },
+  { href: "/net-worth", label: "Kekayaan bersih", icon: "Landmark" },
+  { href: "/smart-rules", label: "Aturan otomatis", icon: "WandSparkles" },
+] as const;
+
+export const MANAGE_ITEMS = [
+  { href: "/pockets", label: "Pocket", icon: "WalletCards" },
+  { href: "/categories", label: "Kategori", icon: "Tags" },
+  { href: "/import", label: "Impor & struk", icon: "ScanLine" },
+] as const;
+
+export const SUPPORT_ITEMS = [
+  { href: "/help", label: "Bantuan", icon: "CircleHelp" },
+  { href: "/settings", label: "Pengaturan", icon: "Settings" },
 ] as const;
 
 export const SETTINGS_ITEMS = [
+  { href: "/settings/profile", label: "Profil", icon: "UserCircle" },
   { href: "/settings/whatsapp", label: "WhatsApp", icon: "MessageSquare" },
   { href: "/settings/notifications", label: "Notifikasi", icon: "Bell" },
-  { href: "/settings/profile", label: "Profile", icon: "UserCircle" },
   { href: "/settings/membership", label: "Membership", icon: "Crown" },
-  {
-    href: "/pockets",
-    label: "Pocket",
-    icon: "WalletCards",
-  },
-  { href: "/settings/shared-wallet", label: "Shared Pocket", icon: "Users" },
-  { href: "/settings/backup", label: "Backup & Restore", icon: "DatabaseBackup" },
+  { href: "/settings/shared-wallet", label: "Pocket bersama", icon: "Users" },
+  { href: "/settings/backup", label: "Cadangan data", icon: "DatabaseBackup" },
 ] as const;
 
 export const HELP_ITEMS = [
-  { href: "/help", label: "Help", icon: "CircleHelp" },
-  { href: "/feedback", label: "Kritik & Saran", icon: "MessageCircleMore" },
+  { href: "/help", label: "Panduan", icon: "CircleHelp" },
+  { href: "/feedback", label: "Kritik & saran", icon: "MessageCircleMore" },
 ] as const;
+
+/** Every in-app destination with its name, for titles and route checks. */
+export const ALL_NAV_ITEMS: ReadonlyArray<{ href: string; label: string }> = [
+  ...DAILY_ITEMS,
+  ...FINANCIAL_ITEMS,
+  ...MANAGE_ITEMS,
+  ...SETTINGS_ITEMS,
+  ...HELP_ITEMS,
+  ...SUPPORT_ITEMS,
+  { href: "/financial", label: "Keuangan" },
+];

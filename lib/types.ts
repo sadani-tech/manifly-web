@@ -42,12 +42,22 @@ export interface Transaction {
 export interface TransactionFilters {
   dateFrom?: string;
   dateTo?: string;
-  categoryId?: string;
+  categoryIds?: string[];
   type?: TransactionType | "all";
   searchQuery?: string;
   tag?: string;
+  amountMin?: number;
+  amountMax?: number;
   accountId?: string;
 }
+
+export type TransactionSort =
+  | "date_desc"
+  | "date_asc"
+  | "amount_desc"
+  | "amount_asc"
+  | "category_asc"
+  | "category_desc";
 
 export interface FinancialSummary {
   totalBalance: number;

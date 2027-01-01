@@ -78,6 +78,9 @@ export function QuickEntrySheet() {
   const open = useQuickEntryStore((state) => state.open);
   const initialText = useQuickEntryStore((state) => state.initialText);
   const openCount = useQuickEntryStore((state) => state.openCount);
+  const startVoice = useQuickEntryStore((state) => state.startVoice);
+  const receipt = useQuickEntryStore((state) => state.receipt);
+  const setImportFile = useQuickEntryStore((state) => state.setImportFile);
   const close = useQuickEntryStore((state) => state.closeQuickEntry);
   const addTransaction = useTransactionStore((state) => state.addTransaction);
   const { categories } = useCategories();
@@ -109,6 +112,10 @@ export function QuickEntrySheet() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordTimerRef = useRef<number | null>(null);
   const handledOpenRef = useRef(0);
+  const startersRef = useRef<{
+    voice: () => Promise<void>;
+    photo: (file: File, canRead: boolean) => Promise<void>;
+  } | null>(null);
 
   const today = todayISO();
   const activeCategories = useMemo(
@@ -167,13 +174,31 @@ export function QuickEntrySheet() {
     setAiRead(false);
     setText(initialText.slice(0, QUICK_ENTRY_MAX_TEXT));
     quickEntryApi.suggestions().then(setSuggestions).catch(() => setSuggestions([]));
-    quickEntryApi
+    void quickEntryApi
       .capabilities()
-      .then(setCapabilities)
-      .catch(() => setCapabilities({ voice: false, receipt: false }));
+      .catch(() => ({ voice: false, receipt: false }))
+      .then((available) => {
+        setCapabilities(available);
+        // Closed while this was loading: don't switch the microphone on.
+        if (!useQuickEntryStore.getState().open) return;
+        if (receipt) void startersRef.current?.photo(receipt, available.receipt);
+        else if (startVoice) {
+          if (available.voice && canRecordAudio()) void startersRef.current?.voice();
+          else setNotice("Catat dengan suara belum tersedia di sini. Ketik saja dulu, ya.");
+        }
+      });
     if (initialText.trim()) void parseText(initialText);
     else requestAnimationFrame(() => textRef.current?.focus());
-  }, [open, openCount, initialText, writableAccounts, activeAccountId, parseText]);
+  }, [
+    open,
+    openCount,
+    initialText,
+    startVoice,
+    receipt,
+    writableAccounts,
+    activeAccountId,
+    parseText,
+  ]);
 
   const stopRecording = useCallback(() => {
     if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
@@ -230,9 +255,11 @@ export function QuickEntrySheet() {
     }, 250);
   };
 
-  const handlePhoto = async (file: File | undefined) => {
+  const handlePhoto = async (file: File | undefined, canRead = capabilities.receipt) => {
     if (!file) return;
-    if (!capabilities.receipt) {
+    if (!canRead) {
+      // Receipt AI is off: read the same photo on the device instead.
+      setImportFile(file);
       close();
       router.push("/import");
       return;
@@ -253,6 +280,10 @@ export function QuickEntrySheet() {
       if (fileRef.current) fileRef.current.value = "";
     }
   };
+
+  useEffect(() => {
+    startersRef.current = { voice: startRecording, photo: handlePhoto };
+  });
 
   const updateDraft = (key: string, patch: Partial<DraftRow>, field?: string) =>
     setDrafts((rows) =>
@@ -376,7 +407,6 @@ export function QuickEntrySheet() {
               ref={fileRef}
               type="file"
               accept="image/*"
-              capture="environment"
               className="hidden"
               onChange={(event) => void handlePhoto(event.target.files?.[0])}
             />
@@ -405,8 +435,8 @@ export function QuickEntrySheet() {
 
         {drafts.length === 0 && suggestions.length > 0 && (
           <div>
-            <p className="mb-2 flex items-center gap-1.5 text-xs font-black uppercase tracking-[0.14em] text-foreground/55">
-              <History className="h-3.5 w-3.5" /> Sering dicatat
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-muted-foreground">
+              <History className="h-4 w-4" /> Sering dicatat
             </p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((suggestion) => (
@@ -432,7 +462,7 @@ export function QuickEntrySheet() {
         {drafts.length > 0 && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-black uppercase tracking-[0.14em] text-foreground/55">
+              <p className="text-sm font-bold text-muted-foreground">
                 Cek dulu ({drafts.length})
               </p>
               {aiRead && (

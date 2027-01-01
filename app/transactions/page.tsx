@@ -1,32 +1,39 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import {
-  Download,
-  FileSpreadsheet,
-  Plus,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Download, FileSpreadsheet, FileText, ListChecks, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Modal } from "@/components/shared/Modal";
+import { Menu } from "@/components/ui/menu";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { Modal } from "@/components/shared/Modal";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { FilterBar } from "@/components/transactions/FilterBar";
 import {
   TransactionForm,
   type TransactionFormValues,
 } from "@/components/transactions/TransactionForm";
 import { TransactionTable } from "@/components/transactions/TransactionTable";
-import { useTransactions } from "@/hooks/useTransactions";
+import { useCurrency } from "@/hooks/useCurrency";
 import { useExport } from "@/hooks/useExport";
+import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
+import { hasActiveFilters, isManagedEntry, useTransactions } from "@/hooks/useTransactions";
 import { sharedWalletApi } from "@/lib/api";
 import type { Transaction } from "@/lib/types";
 import { useAccountStore } from "@/store/accountStore";
+import { useQuickEntryStore } from "@/store/quickEntryStore";
+import { showToast } from "@/store/toastStore";
 
 export default function TransactionsPage() {
+  const router = useRouter();
   const {
+    transactions,
     filtered,
+    filters,
+    resetFilters,
+    sort,
+    setSort,
     loading,
     addTransaction,
     updateTransaction,
@@ -34,6 +41,9 @@ export default function TransactionsPage() {
     deleteMany,
   } = useTransactions();
   const { exportXLSX, exportCSV } = useExport();
+  const { fmt } = useCurrency();
+  const ledgerCurrency = useLedgerCurrency();
+  const openQuickEntry = useQuickEntryStore((state) => state.openQuickEntry);
   const accounts = useAccountStore((state) => state.accounts);
   const activeAccountId = useAccountStore((state) => state.activeAccountId);
   const activeAccount = accounts.find((account) => account.id === activeAccountId);
@@ -44,6 +54,7 @@ export default function TransactionsPage() {
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [confirming, setConfirming] = useState<Transaction | null>(null);
   const [bulkConfirming, setBulkConfirming] = useState(false);
+  const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   // SHARE-04: resolve recordedBy ids to names for shared-wallet attribution
@@ -58,9 +69,15 @@ export default function TransactionsPage() {
       .catch(() => setRecorders({}));
   }, []);
 
-  // Open the add modal when arriving from the mobile FAB (/transactions?add=1),
-  // then strip the query so a refresh doesn't reopen it. Read from
-  // window.location to avoid needing a useSearchParams Suspense boundary.
+  // A selection belongs to the pocket it was made in.
+  useEffect(() => {
+    setSelecting(false);
+    setSelected(new Set());
+  }, [activeAccountId]);
+
+  // Open the full form when arriving with /transactions?add=1, then strip the
+  // query so a refresh doesn't reopen it. Read from window.location to avoid
+  // needing a useSearchParams Suspense boundary.
   useEffect(() => {
     if (typeof window === "undefined" || !canWrite) return;
     const consume = () => {
@@ -79,104 +96,208 @@ export default function TransactionsPage() {
     };
   }, [canWrite]);
 
+  // The dashboard links here with ?edit=<id>; wait for the list to load.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("edit");
+    const target = id && canManage && transactions.find((tx) => tx.id === id);
+    if (!target) return;
+    window.history.replaceState(null, "", "/transactions");
+    if (!isManagedEntry(target)) setEditing(target);
+  }, [transactions, canManage]);
+
+  // Same definition as the dashboard: transfers and corrections are not
+  // income or spending.
+  const totals = useMemo(() => {
+    const sum = { income: 0, expense: 0 };
+    for (const tx of filtered) if (!isManagedEntry(tx)) sum[tx.type] += tx.amount;
+    return sum;
+  }, [filtered]);
+
+  // Deleting only what is still listed avoids removing rows hidden by a filter.
+  const selectedVisible = useMemo(
+    () => filtered.filter((tx) => selected.has(tx.id)).map((tx) => tx.id),
+    [filtered, selected],
+  );
+
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+
   const handleSubmit = async (values: TransactionFormValues) => {
     setSubmitting(true);
     try {
       if (editing) {
         await updateTransaction(editing.id, values);
         setEditing(null);
+        showToast("Perubahan tersimpan");
       } else {
         await addTransaction(values);
         setAdding(false);
+        showToast("Transaksi tersimpan");
       }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal menyimpan transaksi", {
+        error: true,
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
+  const remove = async (task: () => Promise<void>, message: string) => {
+    try {
+      await task();
+      showToast(message);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal menghapus", { error: true });
+    }
+  };
+
+  const filtering = hasActiveFilters(filters);
+
   return (
-    <div className="space-y-6 sm:space-y-7">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.15em] text-kicker">
-            <Sparkles className="h-3.5 w-3.5" /> Jejak uang harian
-          </p>
-          <h2 className="text-2xl font-bold tracking-[-0.025em] sm:text-3xl">
-            Transaksi
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Catatan dari Pocket {activeAccount?.name ?? "aktif"}{activeAccount?.role === "viewer" ? " · hanya lihat" : ""}.
-          </p>
-        </div>
-        <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-          <Button
-            variant="outline"
-            className="min-w-0 px-2 sm:px-4"
-            onClick={() => exportCSV(filtered)}
-            disabled={filtered.length === 0}
-          >
-            <Download className="h-4 w-4 shrink-0" /> <span className="truncate">CSV</span>
-          </Button>
-          <Button
-            variant="outline"
-            className="min-w-0 px-2 sm:px-4"
-            onClick={() => exportXLSX(filtered)}
-            disabled={filtered.length === 0}
-          >
-            <FileSpreadsheet className="h-4 w-4 shrink-0" /> <span className="truncate">Excel</span>
-          </Button>
-          <Button className="min-w-0 px-2 sm:px-4" onClick={() => setAdding(true)} disabled={!canWrite}>
-            <Plus className="h-4 w-4 shrink-0" /> <span className="truncate">Add transaction</span>
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        kicker="Jejak uang harian"
+        title="Transaksi"
+        description={`Catatan dari Pocket ${activeAccount?.name ?? "aktif"}${activeAccount?.role === "viewer" ? " · hanya lihat" : ""}.`}
+        actions={
+          <>
+            <Menu
+              label="Ekspor transaksi"
+              variant="outline"
+              size="md"
+              disabled={filtered.length === 0}
+              trigger={
+                <>
+                  <Download className="h-4 w-4" />
+                  <span className="hidden sm:inline">Ekspor</span>
+                </>
+              }
+              items={[
+                {
+                  label: `Excel · ${filtered.length} transaksi`,
+                  icon: <FileSpreadsheet className="h-4 w-4" />,
+                  onSelect: () => exportXLSX(filtered),
+                },
+                {
+                  label: `CSV · ${filtered.length} transaksi`,
+                  icon: <FileText className="h-4 w-4" />,
+                  onSelect: () => exportCSV(filtered),
+                },
+              ]}
+            />
+            <Button onClick={() => setAdding(true)} disabled={!canWrite}>
+              <Plus className="h-4 w-4" /> Tambah
+            </Button>
+          </>
+        }
+      />
 
-      <Card className="overflow-hidden border-brand-navy/15 bg-card/90">
-        <CardContent className="p-4 sm:p-6">
-          <FilterBar />
-        </CardContent>
-      </Card>
+      <FilterBar />
 
-      {canManage && selected.size > 0 ? (
-        <div className="glass-surface page-enter flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 shadow-lg">
-          <span className="text-sm">
-            <strong>{selected.size}</strong> selected
+      {filtered.length > 0 || loading ? (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <p
+              className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm"
+              aria-live="polite"
+            >
+              <strong className="w-full tabular-nums sm:w-auto">
+                {filtered.length} transaksi
+              </strong>
+              <span className="tabular-nums text-muted-foreground">
+                Keluar{" "}
+                <span className="font-semibold text-foreground">
+                  {fmt(totals.expense, { from: ledgerCurrency })}
+                </span>
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                Masuk{" "}
+                <span className="font-semibold text-income">
+                  {fmt(totals.income, { from: ledgerCurrency })}
+                </span>
+              </span>
+            </p>
+            {canManage ? (
+              <button
+                type="button"
+                onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+                aria-pressed={selecting}
+                className="focus-ring inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-muted-foreground hover:text-foreground sm:hidden"
+              >
+                <ListChecks className="h-4 w-4" /> {selecting ? "Selesai" : "Pilih"}
+              </button>
+            ) : null}
+          </div>
+
+          <TransactionTable
+            transactions={filtered}
+            loading={loading}
+            sort={sort}
+            onSortChange={setSort}
+            onEdit={setEditing}
+            onDelete={setConfirming}
+            onManagedEntry={() =>
+              showToast("Transfer dan koreksi saldo dikelola di Pocket", {
+                action: { label: "Buka Pocket", onClick: () => router.push("/pockets") },
+              })
+            }
+            selecting={selecting}
+            selected={selected}
+            onSelectionChange={setSelected}
+            recorders={recorders}
+            readOnly={!canManage}
+            ledgerCurrency={ledgerCurrency}
+          />
+        </>
+      ) : filtering && transactions.length > 0 ? (
+        <EmptyState
+          title="Tidak ada yang cocok"
+          description={`Dari ${transactions.length} transaksi di pocket ini, tidak ada yang sesuai pencarian atau filtermu.`}
+          action={
+            <Button variant="outline" onClick={resetFilters}>
+              Hapus semua filter
+            </Button>
+          }
+        />
+      ) : (
+        <EmptyState
+          title="Belum ada transaksi"
+          description="Ketik seperti chat, misalnya “kopi 15rb, parkir 3k”. Manifly yang merapikan."
+          action={
+            canWrite ? (
+              <Button onClick={() => openQuickEntry({ origin: "dashboard" })}>
+                <Plus className="h-4 w-4" /> Catat yang pertama
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+
+      {canManage && selectedVisible.length > 0 ? (
+        <div className="sticky bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-20 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-brand-navy py-2 pl-4 pr-2 text-sm text-white shadow-[0_18px_50px_rgba(0,0,0,.32)] md:bottom-6">
+          <span>
+            <strong className="tabular-nums">{selectedVisible.length}</strong> dipilih
           </span>
-          <div className="flex gap-2">
+          <div className="flex gap-1">
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setSelected(new Set())}
+              className="text-white hover:bg-white/10"
+              onClick={stopSelecting}
             >
-              Clear
+              Batal
             </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => setBulkConfirming(true)}
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Delete selected
+            <Button variant="destructive" size="sm" onClick={() => setBulkConfirming(true)}>
+              <Trash2 className="h-3.5 w-3.5" /> Hapus
             </Button>
           </div>
         </div>
       ) : null}
 
-      <TransactionTable
-        transactions={filtered}
-        loading={loading}
-        onEdit={(tx) => setEditing(tx)}
-        onDelete={(tx) => setConfirming(tx)}
-        selected={selected}
-        onSelectionChange={setSelected}
-        recorders={recorders}
-        readOnly={!canManage}
-      />
-
-      <Modal
-        open={adding}
-        onClose={() => setAdding(false)}
-        title="Add transaction"
-      >
+      <Modal open={adding} onClose={() => setAdding(false)} title="Tambah transaksi">
         <TransactionForm
           onSubmit={handleSubmit}
           onCancel={() => setAdding(false)}
@@ -184,16 +305,16 @@ export default function TransactionsPage() {
         />
       </Modal>
 
-      <Modal
-        open={editing !== null}
-        onClose={() => setEditing(null)}
-        title="Edit transaction"
-      >
+      <Modal open={editing !== null} onClose={() => setEditing(null)} title="Ubah transaksi">
         {editing ? (
           <TransactionForm
             initial={editing}
             onSubmit={handleSubmit}
             onCancel={() => setEditing(null)}
+            onDelete={() => {
+              setConfirming(editing);
+              setEditing(null);
+            }}
             submitting={submitting}
           />
         ) : null}
@@ -201,25 +322,33 @@ export default function TransactionsPage() {
 
       <ConfirmDialog
         open={confirming !== null}
-        title="Delete transaction?"
-        description="This action cannot be undone."
-        confirmLabel="Delete"
+        title="Hapus transaksi?"
+        description={
+          confirming
+            ? `“${confirming.notes || "Tanpa catatan"}” sebesar ${fmt(confirming.amount, { from: confirming.currency ?? ledgerCurrency })} akan dihapus permanen.`
+            : undefined
+        }
+        confirmLabel="Hapus"
         destructive
-        onConfirm={async () => {
-          if (confirming) await deleteTransaction(confirming.id);
+        onConfirm={() => {
+          if (confirming)
+            void remove(() => deleteTransaction(confirming.id), "Transaksi dihapus");
         }}
         onClose={() => setConfirming(null)}
       />
 
       <ConfirmDialog
         open={bulkConfirming}
-        title={`Delete ${selected.size} transactions?`}
-        description="This action cannot be undone."
-        confirmLabel="Delete all"
+        title={`Hapus ${selectedVisible.length} transaksi?`}
+        description="Transaksi yang dihapus tidak bisa dikembalikan."
+        confirmLabel="Hapus semua"
         destructive
-        onConfirm={async () => {
-          await deleteMany([...selected]);
-          setSelected(new Set());
+        onConfirm={() => {
+          const ids = selectedVisible;
+          void remove(async () => {
+            await deleteMany(ids);
+            stopSelecting();
+          }, `${ids.length} transaksi dihapus`);
         }}
         onClose={() => setBulkConfirming(false)}
       />

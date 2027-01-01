@@ -1,4 +1,5 @@
 import type { Transaction, Category, CurrencyCode } from "@/lib/types";
+import { apiBaseUrl } from "@/lib/api-origin";
 import {
   cacheTransactions,
   getCachedTransactions,
@@ -11,7 +12,7 @@ import {
 
 export type { Transaction, Category };
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
+const API_URL = apiBaseUrl();
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -32,6 +33,8 @@ function handleStaleSession(): void {
     window.location.replace("/login");
   }
 }
+
+const ASKS_PASSWORD = /^\/users\/(password$|whatsapp\/numbers\/)/;
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
@@ -55,17 +58,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     // Only a rejected *authenticated* request signals a stale session. A 401
     // from login/forgot-password (no token sent) is just bad credentials and
     // must surface to the caller as an ApiError instead.
-    if (res.status === 401 && token) handleStaleSession();
     const body = await res.json().catch(() => ({}));
     const message = body?.message ?? `HTTP ${res.status}`;
+    // Endpoints that ask for the password again also answer 401, with their
+    // own message, when it is wrong. That must not sign the user out.
+    const wrongPassword = ASKS_PASSWORD.test(path) && message !== "Unauthorized";
+    if (res.status === 401 && token && !wrongPassword) handleStaleSession();
     throw new ApiError(
       res.status,
       Array.isArray(message) ? message.join(", ") : message,
     );
   }
 
-  if (res.status === 204) return undefined as T;
-  return res.json();
+  // Some endpoints answer 200 or 201 without a body instead of 204.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export class ApiError extends Error {
@@ -81,14 +88,25 @@ export interface WhatsappStatus {
   state: "connected" | "not_connected" | "restricted" | "channel_unavailable";
   linked: boolean;
   activeCount: number;
+  limit: number;
   businessPhone?: string | null;
-  numbers: Array<{
-    id: string;
-    label: string;
-    phone: string;
-    state: string;
-    isPrimary: boolean;
-  }>;
+  numbers: WhatsappNumber[];
+}
+
+export interface WhatsappNumber {
+  id: string;
+  label: string;
+  phone: string;
+  state: "active" | "restricted" | "revoked";
+  isPrimary: boolean;
+  notificationsEnabled: boolean;
+  linkedAt: string;
+}
+
+export interface WhatsappLinkInvite {
+  linkUrl: string;
+  expiresAt: string;
+  label: string;
 }
 
 export interface WhatsappChallenge {
@@ -103,6 +121,27 @@ export interface WhatsappChallenge {
 
 export const whatsappV2Api = {
   status: () => request<WhatsappStatus>("/users/whatsapp"),
+  /** Only call after the person has accepted the WhatsApp processing notice. */
+  invite: (label?: string) =>
+    request<WhatsappLinkInvite>("/users/whatsapp/numbers/challenge", {
+      method: "POST",
+      body: JSON.stringify({ label, acceptWhatsAppNotice: true }),
+    }),
+  updateNumber: (
+    id: string,
+    data: Partial<Pick<WhatsappNumber, "label" | "notificationsEnabled">>,
+  ) =>
+    request<unknown>(`/users/whatsapp/numbers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  setPrimary: (id: string) =>
+    request<unknown>(`/users/whatsapp/numbers/${id}/primary`, { method: "POST" }),
+  unlink: (id: string, password: string) =>
+    request<void>(`/users/whatsapp/numbers/${id}`, {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
+    }),
   challenge: (label: string) =>
     request<WhatsappChallenge>("/users/whatsapp/link", {
       method: "POST",
@@ -841,7 +880,7 @@ export const billingApi = {
 // ── Backup ────────────────────────────────────────────────────────────────────
 
 export interface BackupData {
-  version: 2 | 3 | 4 | 5;
+  version: 2 | 3 | 4 | 5 | 6;
   exportedAt: string;
   transactions: ApiTransaction[];
   categories: ApiCategory[];
@@ -1178,6 +1217,15 @@ export interface CreateDebtInput {
   dueDate?: string;
 }
 
+/** `null` clears an optional field. */
+export interface UpdateDebtInput {
+  direction?: ApiDebt["direction"];
+  amount?: number;
+  counterpartyName?: string;
+  notes?: string | null;
+  dueDate?: string | null;
+}
+
 export const debtsApi = {
   getAll: (status?: "active" | "settled") => {
     const qs = status ? `?status=${status}` : "";
@@ -1185,7 +1233,7 @@ export const debtsApi = {
   },
   create: (data: CreateDebtInput) =>
     request<ApiDebt>("/debts", { method: "POST", body: JSON.stringify(data) }),
-  update: (id: string, data: Partial<CreateDebtInput>) =>
+  update: (id: string, data: UpdateDebtInput) =>
     request<ApiDebt>(`/debts/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),

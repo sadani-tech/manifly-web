@@ -41,12 +41,12 @@ export function PublicChrome({ children }: { children: React.ReactNode }) {
             aria-label="Tautan footer"
             className="grid grid-cols-2 gap-x-7 gap-y-3 text-sm text-white/75 sm:grid-cols-3"
           >
-            <Link href="/pricing">Pricing</Link>
-            <Link href="/contact">Contact</Link>
-            <Link href="/legal/privacy">Privacy</Link>
-            <Link href="/legal/terms">Terms</Link>
-            <Link href="/legal/refund">Refund</Link>
-            <Link href="/data-deletion">Data Deletion</Link>
+            <Link href="/pricing">Harga</Link>
+            <Link href="/contact">Kontak</Link>
+            <Link href="/legal/privacy">Privasi</Link>
+            <Link href="/legal/terms">Syarat</Link>
+            <Link href="/legal/refund">Pengembalian dana</Link>
+            <Link href="/data-deletion">Hapus data</Link>
           </nav>
         </div>
       </footer>

@@ -1,71 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Briefcase,
-  TrendingUp,
-  Utensils,
-  Car,
-  Film,
-  HeartPulse,
-  ShoppingBag,
-  Receipt,
-  Tag,
-  Coffee,
-  Shirt,
-  GraduationCap,
-  Plane,
-  Home,
-  Phone,
-  Wifi,
-  Gift,
-  Dumbbell,
-  Book,
-  Music,
-  Gamepad2,
-  Fuel,
-  PiggyBank,
-  CreditCard,
-  type LucideIcon,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Check } from "lucide-react";
+import { CategoryIcon } from "@/components/categories/CategoryIcon";
+import { CATEGORY_ICONS } from "@/components/categories/categoryIcons";
+import { Field } from "@/components/shared/Field";
+import { FormActions } from "@/components/shared/FormActions";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
+import { Segmented } from "@/components/ui/segmented";
 import { CATEGORY_COLORS } from "@/lib/constants";
 import type { Category, CategoryScope } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const ICON_OPTIONS: { name: string; icon: LucideIcon }[] = [
-  { name: "Briefcase", icon: Briefcase },
-  { name: "TrendingUp", icon: TrendingUp },
-  { name: "Utensils", icon: Utensils },
-  { name: "Car", icon: Car },
-  { name: "Film", icon: Film },
-  { name: "HeartPulse", icon: HeartPulse },
-  { name: "ShoppingBag", icon: ShoppingBag },
-  { name: "Receipt", icon: Receipt },
-  { name: "Tag", icon: Tag },
-  { name: "Coffee", icon: Coffee },
-  { name: "Shirt", icon: Shirt },
-  { name: "GraduationCap", icon: GraduationCap },
-  { name: "Plane", icon: Plane },
-  { name: "Home", icon: Home },
-  { name: "Phone", icon: Phone },
-  { name: "Wifi", icon: Wifi },
-  { name: "Gift", icon: Gift },
-  { name: "Dumbbell", icon: Dumbbell },
-  { name: "Book", icon: Book },
-  { name: "Music", icon: Music },
-  { name: "Gamepad2", icon: Gamepad2 },
-  { name: "Fuel", icon: Fuel },
-  { name: "PiggyBank", icon: PiggyBank },
-  { name: "CreditCard", icon: CreditCard },
-];
-
 interface CategoryFormProps {
   initial?: Category;
-  onSubmit: (values: { name: string; color: string; type: CategoryScope; icon: string }) => void;
+  onSubmit: (values: {
+    name: string;
+    color: string;
+    type: CategoryScope;
+    icon: string;
+  }) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -75,111 +29,104 @@ export const CategoryForm: React.FC<CategoryFormProps> = ({ initial, onSubmit, o
   const [type, setType] = useState<CategoryScope>(initial?.type ?? "expense");
   const [icon, setIcon] = useState(initial?.icon ?? "Tag");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const SelectedIcon = ICON_OPTIONS.find((o) => o.name === icon)?.icon ?? Tag;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError("Name is required.");
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      setError("Isi nama kategori.");
       return;
     }
-    onSubmit({ name: trimmed, color, type, icon });
+    setSaving(true);
+    try {
+      await onSubmit({ name: name.trim(), color, type, icon });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Gagal menyimpan kategori.");
+      setSaving(false);
+    }
   };
 
   return (
-    <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-      <div className="space-y-1.5">
-        <Label htmlFor="cat-name">Name</Label>
-        <Input
-          id="cat-name"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setError(null);
-          }}
-          placeholder="e.g. Groceries"
-          autoFocus
-        />
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      </div>
+    <form className="space-y-5" onSubmit={handleSubmit} noValidate>
+      <Field label="Nama" htmlFor="cat-name" error={error}>
+        <div className="flex items-center gap-3">
+          <CategoryIcon category={{ color, icon }} />
+          <Input
+            id="cat-name"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setError(null);
+            }}
+            placeholder="Mis. belanja dapur"
+            aria-invalid={!!error}
+            autoFocus
+          />
+        </div>
+      </Field>
 
-      <div className="space-y-1.5">
-        <Label htmlFor="cat-type">Applies to</Label>
-        <Select
-          id="cat-type"
+      <Field label="Dipakai untuk">
+        <Segmented
+          label="Dipakai untuk"
           value={type}
-          onValueChange={(scope) => setType(scope as CategoryScope)}
+          onChange={setType}
           options={[
-            { value: "expense", label: "Expense" },
-            { value: "income", label: "Income" },
-            { value: "both", label: "Both" },
+            { value: "expense", label: "Pengeluaran" },
+            { value: "income", label: "Pemasukan" },
+            { value: "both", label: "Keduanya" },
           ]}
         />
-      </div>
+      </Field>
 
-      <div className="space-y-2">
-        <Label>Icon</Label>
-        <div className="grid grid-cols-6 gap-2 sm:grid-cols-8 sm:gap-1.5">
-          {ICON_OPTIONS.map(({ name: iconName, icon: IconComp }) => (
+      <Field label="Ikon">
+        <div className="grid grid-cols-6 gap-2 sm:grid-cols-8">
+          {CATEGORY_ICONS.map(({ name: iconName, label, icon: Icon }) => (
             <button
               key={iconName}
               type="button"
               onClick={() => setIcon(iconName)}
-              aria-label={iconName}
-              title={iconName}
+              aria-label={label}
+              aria-pressed={icon === iconName}
+              title={label}
               className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-md border transition-colors",
+                "focus-ring flex h-11 items-center justify-center rounded-xl border-2 transition-colors",
                 icon === iconName
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-transparent bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ? "border-foreground bg-card text-foreground"
+                  : "border-transparent bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
-              <IconComp className="h-4 w-4" />
+              <Icon className="h-4.5 w-4.5" />
             </button>
           ))}
         </div>
-      </div>
+      </Field>
 
-      <div className="space-y-2">
-        <Label>Color</Label>
+      <Field label="Warna">
         <div className="flex flex-wrap gap-2">
-          {CATEGORY_COLORS.map((c) => (
+          {CATEGORY_COLORS.map((option, index) => (
             <button
-              key={c}
+              key={option}
               type="button"
-              onClick={() => setColor(c)}
-              aria-label={`Pick color ${c}`}
+              onClick={() => setColor(option)}
+              aria-label={`Warna ${index + 1}`}
+              aria-pressed={color === option}
               className={cn(
-                "h-8 w-8 rounded-full border-2 transition-transform",
-                color === c
-                  ? "border-foreground scale-110"
-                  : "border-transparent hover:scale-105",
+                "focus-ring flex h-10 w-10 items-center justify-center rounded-full text-white transition-transform",
+                color === option && "ring-2 ring-foreground ring-offset-2 ring-offset-card",
               )}
-              style={{ backgroundColor: c }}
-            />
+              style={{ backgroundColor: option }}
+            >
+              {color === option ? <Check className="h-4 w-4" aria-hidden /> : null}
+            </button>
           ))}
         </div>
-      </div>
+      </Field>
 
-      <div className="rounded-md border border-border bg-muted/40 p-3">
-        <p className="text-xs text-muted-foreground mb-1.5">Preview</p>
-        <span
-          className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{ backgroundColor: `${color}1F`, color }}
-        >
-          <SelectedIcon className="h-3 w-3" />
-          {name || "Category name"}
-        </span>
-      </div>
-
-      <div className="flex justify-end gap-2 pt-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit">{initial ? "Save changes" : "Add category"}</Button>
-      </div>
+      <FormActions
+        onCancel={onCancel}
+        submitting={saving}
+        submitLabel={initial ? "Simpan" : "Tambah kategori"}
+      />
     </form>
   );
 };

@@ -1,287 +1,279 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Sparkles,
-  TrendingDown,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
-import { TrendChart } from "@/components/analytics/TrendChart";
-import { CategorySpendingList } from "@/components/analytics/CategorySpendingList";
-import { InsightCard } from "@/components/analytics/InsightCard";
-import { BalanceChart } from "@/components/dashboard/BalanceChart";
-import { useTransactions } from "@/hooks/useTransactions";
+import { useRouter } from "next/navigation";
+import { differenceInCalendarDays, format, parseISO, startOfMonth, subDays, subMonths } from "date-fns";
+import { CashflowChart } from "@/components/analytics/CashflowChart";
+import { RankedBars } from "@/components/analytics/RankedBars";
+import { SectionCard } from "@/components/dashboard/SectionCard";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ListRow } from "@/components/shared/ListRow";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { StatTile } from "@/components/shared/StatTile";
+import { EntryIcon } from "@/components/transactions/EntryIcon";
+import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import { useAnalytics } from "@/hooks/useAnalytics";
+import { useCategories } from "@/hooks/useCategories";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
-import type { Transaction } from "@/lib/types";
+import { entryTitle, isManagedEntry, useTransactions } from "@/hooks/useTransactions";
 import { analyticsApi, type ApiAnalyticsPeriod } from "@/lib/api";
+import { formatDay, tagLabel } from "@/lib/listing";
+import type { TransactionFilters } from "@/lib/types";
+import { monthLabel, todayISO } from "@/lib/utils";
 import { useAccountStore } from "@/store/accountStore";
+import { useTransactionStore } from "@/store/transactionStore";
 
-const RANGES = [
-  { label: "30 hari terakhir", period: "1m", months: 1 },
-  { label: "3 bulan terakhir", period: "3m", months: 3 },
-  { label: "6 bulan terakhir", period: "6m", months: 6 },
-  { label: "12 bulan terakhir", period: "12m", months: 12 },
+type Period = ApiAnalyticsPeriod["period"];
+
+const PERIODS = [
+  { value: "1m", label: "30 hari", months: 1 },
+  { value: "3m", label: "3 bulan", months: 3 },
+  { value: "6m", label: "6 bulan", months: 6 },
+  { value: "12m", label: "12 bulan", months: 12 },
 ] as const;
 
+const SHOWN = 6;
+
+/** "Naik 12% dari sebelumnya", or nothing when there is no base to compare. */
+function changeText(now: number, before: number | undefined): string | undefined {
+  if (!before) return undefined;
+  const percent = Math.round(((now - before) / Math.abs(before)) * 100);
+  if (percent === 0) return "Sama seperti sebelumnya";
+  return `${percent > 0 ? "Naik" : "Turun"} ${Math.abs(percent)}% dari sebelumnya`;
+}
+
 export default function AnalyticsPage() {
+  const router = useRouter();
   const { transactions } = useTransactions();
-  const [period, setPeriod] = useState<ApiAnalyticsPeriod["period"]>("6m");
-  const months = RANGES.find((range) => range.period === period)?.months ?? 6;
+  const { getCategory } = useCategories();
+  const replaceFilters = useTransactionStore((state) => state.replaceFilters);
   const activeAccountId = useAccountStore((state) => state.activeAccountId);
-  const [serverAnalytics, setServerAnalytics] =
-    useState<ApiAnalyticsPeriod | null>(null);
   const { fmt } = useCurrency();
   const ledgerCurrency = useLedgerCurrency();
   // Analitik di-scope ke pocket aktif, jadi semua nominal memakai currency
   // ledger pocket tersebut sebagai sumber konversi.
   const money = (value: number) => fmt(value, { from: ledgerCurrency });
 
-  const cutoff = useMemo(() => {
-    const d = new Date();
-    if (period === "1m") {
-      d.setDate(d.getDate() - 29);
-      return d.toISOString().slice(0, 10);
-    }
-    d.setDate(1);
-    d.setMonth(d.getMonth() - (months - 1));
-    return d.toISOString().slice(0, 10);
-  }, [months, period]);
+  const [period, setPeriod] = useState<Period>("6m");
+  const [server, setServer] = useState<ApiAnalyticsPeriod | null>(null);
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const months = PERIODS.find((option) => option.value === period)!.months;
 
-  const inRange: Transaction[] = useMemo(
+  useEffect(() => {
+    let current = true;
+    analyticsApi
+      .get(period, activeAccountId ?? undefined)
+      .then((next) => {
+        if (current) setServer(next);
+      })
+      .catch(() => {
+        if (current) setServer(null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [period, activeAccountId]);
+  // Until the new period arrives, show this device's own numbers for it.
+  const remote = server?.period === period ? server : null;
+
+  const from = useMemo(() => {
+    const today = parseISO(todayISO());
+    return format(
+      period === "1m" ? subDays(today, 29) : startOfMonth(subMonths(today, months - 1)),
+      "yyyy-MM-dd",
+    );
+  }, [period, months]);
+
+  const inRange = useMemo(
     () =>
       transactions.filter(
         (tx) =>
-          tx.date >= cutoff &&
+          tx.date >= from &&
+          tx.date <= todayISO() &&
+          !isManagedEntry(tx) &&
           (!activeAccountId || tx.accountId === activeAccountId),
       ),
-    [transactions, cutoff, activeAccountId],
+    [transactions, from, activeAccountId],
   );
+  const local = useAnalytics({ transactions: inRange, months });
 
-  const clientAnalytics = useAnalytics({
-    transactions: inRange,
-    months,
-  });
-  useEffect(() => {
-    analyticsApi
-      .get(period, activeAccountId ?? undefined)
-      .then(setServerAnalytics)
-      .catch(() => setServerAnalytics(null));
-  }, [period, activeAccountId]);
-  const summary = serverAnalytics
-    ? {
-        totalBalance: serverAnalytics.summary.net,
-        totalIncome: serverAnalytics.summary.totalIncome,
-        totalExpense: serverAnalytics.summary.totalExpense,
-        transactionCount: serverAnalytics.summary.transactionCount,
-      }
-    : clientAnalytics.summary;
-  const monthly = serverAnalytics
-    ? serverAnalytics.buckets.map((bucket) => ({
-        month:
-          serverAnalytics.granularity === "day"
-            ? bucket.key.slice(5)
-            : bucket.key,
+  const income = remote?.summary.totalIncome ?? local.summary.totalIncome;
+  const expense = remote?.summary.totalExpense ?? local.summary.totalExpense;
+  const days = differenceInCalendarDays(parseISO(todayISO()), parseISO(from)) + 1;
+
+  const points = remote
+    ? remote.buckets.map((bucket) => {
+        const daily = remote.granularity === "day";
+        return {
+          label: daily
+            ? formatDay(bucket.key, { day: "numeric", month: "short" })
+            : monthLabel(bucket.key),
+          name: daily
+            ? formatDay(bucket.key)
+            : formatDay(`${bucket.key}-01`, { month: "long", year: "numeric" }),
+          income: bucket.income,
+          expense: bucket.expense,
+        };
+      })
+    : local.monthly.map((bucket) => ({
+        label: bucket.month,
+        name: bucket.month,
         income: bucket.income,
         expense: bucket.expense,
-        net: bucket.net,
-      }))
-    : clientAnalytics.monthly;
-  const { expenseByCategory, momChange } = clientAnalytics;
-  const periodChange = serverAnalytics
-    ? {
-        delta: serverAnalytics.summary.net - serverAnalytics.comparison.net,
-        pct:
-          serverAnalytics.comparison.net === 0
-            ? null
-            : ((serverAnalytics.summary.net - serverAnalytics.comparison.net) /
-                Math.abs(serverAnalytics.comparison.net)) *
-              100,
-      }
-    : momChange;
+      }));
 
-  const topCategory = expenseByCategory[0];
+  const expenses = useMemo(
+    () => inRange.filter((tx) => tx.type === "expense"),
+    [inRange],
+  );
+  const largest = useMemo(
+    () => [...expenses].sort((a, b) => b.amount - a.amount).slice(0, 5),
+    [expenses],
+  );
+  const byTag = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const tx of expenses)
+      for (const tag of new Set((tx.tags ?? []).map(tagLabel)))
+        totals.set(tag, (totals.get(tag) ?? 0) + tx.amount);
+    return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, SHOWN);
+  }, [expenses]);
 
-  // TAG-04: aggregate expense amount by tag
-  const expenseByTag = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const tx of inRange) {
-      if (tx.type !== "expense") continue;
-      for (const tag of tx.tags ?? []) {
-        map.set(tag, (map.get(tag) ?? 0) + tx.amount);
-      }
-    }
-    return Array.from(map.entries())
-      .map(([tag, total]) => ({ tag, total }))
-      .sort((a, b) => b.total - a.total);
-  }, [inRange]);
+  const open = (filters: TransactionFilters) => {
+    replaceFilters({ dateFrom: from, dateTo: todayISO(), ...filters });
+    router.push("/transactions");
+  };
 
-  const momTone =
-    periodChange === null
-      ? "neutral"
-      : periodChange.delta >= 0
-        ? "positive"
-        : "negative";
-  const momIcon =
-    momTone === "positive" ? (
-      <TrendingUp className="h-4 w-4" />
-    ) : momTone === "negative" ? (
-      <TrendingDown className="h-4 w-4" />
-    ) : (
-      <Wallet className="h-4 w-4" />
-    );
+  const categories = local.expenseByCategory;
+  const expenseTotal = local.summary.totalExpense;
 
   return (
-    <div className="space-y-6 sm:space-y-7">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.15em] text-kicker">
-            <Sparkles className="h-3.5 w-3.5" /> Cerita di balik angka
-          </p>
-          <h2 className="text-2xl font-bold tracking-[-0.025em] sm:text-3xl">
-            Analitik
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Lihat pengeluaran yang paling sering membuat uang pergi tanpa
-            terasa.
-          </p>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="range">Periode</Label>
-          <Select
-            id="range"
-            value={period}
-            onValueChange={(range) =>
-              setPeriod(range as ApiAnalyticsPeriod["period"])
-            }
-            options={RANGES.map((range) => ({
-              value: range.period,
-              label: range.label,
-            }))}
-          />
-        </div>
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        kicker="Cerita di balik angka"
+        title="Analitik"
+        description="Ke mana uangmu pergi, dan apakah polanya berubah."
+      />
+      <div className="sm:max-w-md">
+        <Segmented label="Periode" value={period} onChange={setPeriod} options={PERIODS} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <InsightCard
-          label="Saldo bersih"
-          value={money(summary.totalBalance)}
-          tone={summary.totalBalance >= 0 ? "positive" : "negative"}
-          icon={<Wallet className="h-4 w-4" />}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile
+          label="Keluar"
+          value={money(expense)}
+          hint={changeText(expense, remote?.comparison.totalExpense)}
         />
-        <InsightCard
-          label="Pemasukan"
-          value={money(summary.totalIncome)}
-          tone="positive"
-          icon={<ArrowUpRight className="h-4 w-4" />}
+        <StatTile
+          label="Masuk"
+          tone="income"
+          value={money(income)}
+          hint={changeText(income, remote?.comparison.totalIncome)}
         />
-        <InsightCard
-          label="Pengeluaran"
-          value={money(summary.totalExpense)}
-          tone="negative"
-          icon={<ArrowDownLeft className="h-4 w-4" />}
-        />
-        <InsightCard
-          label="Periode ini vs sebelumnya"
-          value={
-            periodChange === null
-              ? "—"
-              : `${periodChange.delta >= 0 ? "+" : ""}${money(periodChange.delta)}`
+        <StatTile
+          label={income >= expense ? "Tersisa" : "Lebih banyak keluar"}
+          tone={income >= expense ? undefined : "danger"}
+          value={money(Math.abs(income - expense))}
+          hint={
+            income > 0 && income >= expense
+              ? `${Math.round(((income - expense) / income) * 100)}% dari pemasukan`
+              : undefined
           }
-          delta={
-            periodChange === null
-              ? undefined
-              : periodChange.pct === null
-                ? "vs periode sebelumnya"
-                : `${periodChange.pct >= 0 ? "+" : ""}${periodChange.pct.toFixed(1)}% vs periode sebelumnya`
-          }
-          tone={momTone}
-          icon={momIcon}
         />
+        <StatTile label="Rata-rata keluar per hari" value={money(Math.round(expense / days))} />
       </div>
 
-      <Card className="overflow-hidden">
-        <CardHeader>
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-kicker">
-            Arus kas
-          </p>
-          <CardTitle>Tren pemasukan & pengeluaran</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Lihat kapan uang datang dan ke mana paling banyak pergi.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <TrendChart data={monthly} />
-        </CardContent>
-      </Card>
+      {inRange.length === 0 ? (
+        <EmptyState
+          title="Belum ada transaksi di periode ini"
+          description="Catat beberapa transaksi atau pilih periode yang lebih panjang."
+        />
+      ) : (
+        <>
+          <SectionCard title="Keluar dan masuk">
+            <CashflowChart data={points} money={money} />
+          </SectionCard>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="overflow-hidden">
-          <CardHeader>
-            <CardTitle>Perbandingan bulanan</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <BalanceChart data={monthly} />
-          </CardContent>
-        </Card>
-        <Card className="overflow-hidden">
-          <CardHeader>
-            <CardTitle>Kategori pengeluaran terbesar</CardTitle>
-            {topCategory ? (
-              <p className="text-sm text-muted-foreground">
-                Tertinggi:{" "}
-                <span className="font-medium text-foreground">
-                  {topCategory.categoryName}
-                </span>{" "}
-                sebesar {money(topCategory.total)}
-              </p>
-            ) : null}
-          </CardHeader>
-          <CardContent>
-            <CategorySpendingList data={expenseByCategory.slice(0, 8)} />
-          </CardContent>
-        </Card>
-      </div>
-      {expenseByTag.length > 0 && (
-        <Card className="overflow-hidden">
-          <CardHeader>
-            <CardTitle>Pengeluaran per tag</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Breakdown pengeluaran berdasarkan tag transaksi.
-            </p>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {expenseByTag.slice(0, 8).map(({ tag, total }) => {
-                const max = expenseByTag[0].total;
-                const pct = max > 0 ? (total / max) * 100 : 0;
-                return (
-                  <div key={tag} className="space-y-1">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium text-muted-foreground">
-                        {tag}
-                      </span>
-                      <span>{money(total)}</span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-primary transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+            <SectionCard title="Kategori terbesar">
+              {categories.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Belum ada pengeluaran.</p>
+              ) : (
+                <>
+                  <RankedBars
+                    money={money}
+                    total={expenseTotal}
+                    items={categories
+                      .slice(0, showAllCategories ? undefined : SHOWN)
+                      .map((row) => ({
+                        id: row.categoryId,
+                        name: row.categoryName,
+                        value: row.total,
+                        color: row.color,
+                        onOpen: () =>
+                          open({
+                            type: "expense",
+                            // Entries without a category are stored with none.
+                            categoryIds: [getCategory(row.categoryId) ? row.categoryId : ""],
+                          }),
+                      }))}
+                  />
+                  {categories.length > SHOWN ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-2 w-full"
+                      onClick={() => setShowAllCategories((current) => !current)}
+                    >
+                      {showAllCategories
+                        ? "Tampilkan lebih sedikit"
+                        : `Lihat semua ${categories.length} kategori`}
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </SectionCard>
+
+            <div className="space-y-4">
+              {largest.length > 0 ? (
+                <SectionCard title="Pengeluaran terbesar">
+                  <ul className="-mx-2 sm:-mx-3">
+                    {largest.map((tx) => {
+                      const category = getCategory(tx.categoryId ?? "");
+                      return (
+                        <ListRow
+                          key={tx.id}
+                          className="py-0"
+                          icon={<EntryIcon tx={tx} category={category} />}
+                          title={entryTitle(tx, category?.name)}
+                          details={formatDay(tx.date)}
+                          value={money(tx.amount)}
+                          onOpen={() => router.push(`/transactions?edit=${tx.id}`)}
+                          openLabel={`Buka ${entryTitle(tx, category?.name)}`}
+                        />
+                      );
+                    })}
+                  </ul>
+                </SectionCard>
+              ) : null}
+              {byTag.length > 0 ? (
+                <SectionCard title="Menurut tag">
+                  <RankedBars
+                    money={money}
+                    total={expenseTotal}
+                    items={byTag.map(([tag, total]) => ({
+                      id: tag,
+                      name: tag,
+                      value: total,
+                      onOpen: () => open({ type: "expense", tag }),
+                    }))}
+                  />
+                </SectionCard>
+              ) : null}
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </>
       )}
     </div>
   );

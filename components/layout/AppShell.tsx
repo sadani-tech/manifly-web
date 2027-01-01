@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
-import { FloatingScanButton } from "@/components/layout/FloatingScanButton";
 import { QuickEntryHost } from "@/components/quick-entry/QuickEntryHost";
 import { Header } from "@/components/layout/Header";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
@@ -13,10 +12,11 @@ import { InstallPrompt } from "@/components/layout/InstallPrompt";
 import { NotificationScheduler } from "@/components/layout/NotificationScheduler";
 import { DataBootstrap } from "@/components/layout/DataBootstrap";
 import { OnboardingTour } from "@/components/onboarding/OnboardingTour";
+import { Toaster } from "@/components/shared/Toaster";
 import { NotFoundView } from "@/components/shared/NotFoundView";
 import { PageLoading } from "@/components/shared/PageLoading";
 import { authApi } from "@/lib/api";
-import { FINANCIAL_ITEMS, NAV_ITEMS } from "@/lib/constants";
+import { ALL_NAV_ITEMS, FINANCIAL_ITEMS } from "@/lib/constants";
 import { useAuthStore } from "@/store/authStore";
 import { useTransactionStore } from "@/store/transactionStore";
 import { useCategoryStore } from "@/store/categoryStore";
@@ -39,23 +39,22 @@ const PUBLIC_EXACT_ROUTES = [
   "/offline",
 ];
 const PUBLIC_ROUTE_PREFIXES = ["/legal/", "/checkout/"];
-const PROTECTED_EXACT_ROUTES = [
-  ...NAV_ITEMS.map((item) => item.href),
-  ...FINANCIAL_ITEMS.map((item) => item.href),
+const PROTECTED_EXACT_ROUTES: string[] = [
+  ...ALL_NAV_ITEMS.map((item) => item.href),
   "/accounts",
   "/accounts/invitations",
-  "/pockets",
   "/settings/accounts",
-  "/help",
-  "/feedback",
-  "/settings/backup",
-  "/settings/membership",
-  "/settings/notifications",
-  "/settings/profile",
-  "/settings/shared-wallet",
-  "/settings/whatsapp",
 ];
 const PROTECTED_ROUTE_PREFIXES = ["/help/"];
+
+/** Pages reached through Keuangan or Pengaturan link back to it. */
+function parentOf(pathname: string) {
+  const financial = FINANCIAL_ITEMS.find((item) => pathname === item.href);
+  if (financial) return { href: "/financial", label: "Keuangan", current: financial.label };
+  if (!pathname.startsWith("/settings/")) return null;
+  const setting = ALL_NAV_ITEMS.find((item) => item.href === pathname);
+  return setting ? { href: "/settings", label: "Pengaturan", current: setting.label } : null;
+}
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -67,7 +66,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
   const fetchCategories = useCategoryStore((s) => s.fetchCategories);
   const fetchAccounts = useAccountStore((s) => s.fetchAccounts);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
-  const financialRoute = FINANCIAL_ITEMS.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+  const parentPage = parentOf(pathname);
 
   const isPublicRoute =
     PUBLIC_EXACT_ROUTES.includes(pathname) ||
@@ -169,21 +168,29 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({
           }
         >
           <Header />
-          <main className="mx-auto w-full max-w-[1440px] px-4 py-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-8 md:px-8 md:pb-12 xl:px-10">
-            {financialRoute && <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1.5 text-xs text-muted-foreground"><Link href="/financial" className="focus-ring rounded-md font-bold hover:text-foreground">Financial</Link><ChevronRight className="h-3.5 w-3.5" /><span aria-current="page">{financialRoute.label}</span></nav>}
+          <main className="mx-auto w-full max-w-[1440px] px-4 py-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-7 md:px-8 md:pb-12 xl:px-10">
+            {parentPage ? (
+              <nav aria-label="Lokasi halaman" className="mb-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Link href={parentPage.href} className="focus-ring rounded-md font-bold hover:text-foreground">
+                  {parentPage.label}
+                </Link>
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                <span aria-current="page">{parentPage.current}</span>
+              </nav>
+            ) : null}
+            <NavigationChangeNotice />
             <div key={pathname} className="page-enter">
               {children}
             </div>
           </main>
         </div>
         <MobileNav />
-        <FloatingScanButton />
         <QuickEntryHost />
         <InstallPrompt />
         <NotificationScheduler />
         <DataBootstrap />
         <OnboardingTour />
-        <NavigationChangeNotice />
+        <Toaster />
       </div>
     </ThemeProvider>
   );

@@ -1,62 +1,54 @@
 import * as XLSX from "xlsx";
+import { entryTitle } from "@/hooks/useTransactions";
 import type { Category, Transaction } from "@/lib/types";
+import { tagLabel } from "@/lib/listing";
 import { todayISO } from "@/lib/utils";
 
-interface ExportRow {
-  Date: string;
-  Type: string;
-  Category: string;
-  Amount: number;
-  Notes: string;
+const COLUMNS = ["Tanggal", "Jenis", "Kategori", "Nominal", "Catatan", "Tag"] as const;
+
+function buildRows(
+  transactions: Transaction[],
+  categoriesById: Map<string, Category>,
+): (string | number)[][] {
+  return transactions.map((tx) => {
+    const category = categoriesById.get(tx.categoryId ?? "")?.name;
+    return [
+      tx.date,
+      tx.type === "income" ? "Pemasukan" : "Pengeluaran",
+      category ?? "Tanpa kategori",
+      tx.type === "expense" ? -tx.amount : tx.amount,
+      tx.notes ? entryTitle(tx, category) : "",
+      (tx.tags ?? []).map(tagLabel).join(" "),
+    ];
+  });
 }
 
-function buildRows(transactions: Transaction[], categoriesById: Map<string, Category>): ExportRow[] {
-  return transactions.map((tx) => ({
-    Date: tx.date,
-    Type: tx.type === "income" ? "Income" : "Expense",
-    Category: tx.categoryId
-      ? (categoriesById.get(tx.categoryId)?.name ?? "Unknown")
-      : "Unknown",
-    Amount: tx.type === "expense" ? -tx.amount : tx.amount,
-    Notes: tx.notes ?? "",
-  }));
-}
-
-function summary(transactions: Transaction[]) {
-  let income = 0;
-  let expense = 0;
-  for (const tx of transactions) {
-    if (tx.type === "income") income += tx.amount;
-    else expense += tx.amount;
-  }
-  return { income, expense, balance: income - expense, count: transactions.length };
-}
+const fileName = (extension: string) => `manifly-transaksi-${todayISO()}.${extension}`;
 
 /** Trigger an .xlsx download of the supplied transactions. */
 export function exportTransactionsToXLSX(
   transactions: Transaction[],
   categoriesById: Map<string, Category>,
 ): void {
-  const rows = buildRows(transactions, categoriesById);
-  const totals = summary(transactions);
+  const total = (type: Transaction["type"]) =>
+    transactions.reduce((sum, tx) => (tx.type === type ? sum + tx.amount : sum), 0);
+  const income = total("income");
+  const expense = total("expense");
 
-  const aoa: (string | number)[][] = [
-    ["Date", "Type", "Category", "Amount", "Notes"],
-    ...rows.map((r) => [r.Date, r.Type, r.Category, r.Amount, r.Notes]),
+  const ws = XLSX.utils.aoa_to_sheet([
+    [...COLUMNS],
+    ...buildRows(transactions, categoriesById),
     [],
-    ["", "", "Total Income", totals.income, ""],
-    ["", "", "Total Expense", totals.expense, ""],
-    ["", "", "Net Balance", totals.balance, ""],
-    ["", "", "Transactions", totals.count, ""],
-  ];
-
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"] = [{ wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 12 }, { wch: 40 }];
+    ["", "", "Total pemasukan", income],
+    ["", "", "Total pengeluaran", -expense],
+    ["", "", "Selisih", income - expense],
+    ["", "", "Jumlah transaksi", transactions.length],
+  ]);
+  ws["!cols"] = [{ wch: 12 }, { wch: 12 }, { wch: 20 }, { wch: 14 }, { wch: 40 }, { wch: 24 }];
 
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Transactions");
-
-  XLSX.writeFile(wb, `manifly-transactions-${todayISO()}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, ws, "Transaksi");
+  XLSX.writeFile(wb, fileName("xlsx"));
 }
 
 /** Trigger a CSV download of the supplied transactions. */
@@ -64,15 +56,12 @@ export function exportTransactionsToCSV(
   transactions: Transaction[],
   categoriesById: Map<string, Category>,
 ): void {
-  const rows = buildRows(transactions, categoriesById);
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const csv = XLSX.utils.sheet_to_csv(ws);
-
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const ws = XLSX.utils.aoa_to_sheet([[...COLUMNS], ...buildRows(transactions, categoriesById)]);
+  const blob = new Blob([XLSX.utils.sheet_to_csv(ws)], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `manifly-transactions-${todayISO()}.csv`;
+  a.download = fileName("csv");
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

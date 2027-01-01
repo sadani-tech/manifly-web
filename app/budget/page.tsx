@@ -1,364 +1,465 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { format, addMonths, subMonths, parseISO } from "date-fns";
-import { id } from "date-fns/locale";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Plus,
-  Trash2,
-  Loader2,
-  Pencil,
-  Sparkles,
-} from "lucide-react";
-import { useBudgetStore } from "@/store/budgetStore";
-import { useCategoryStore } from "@/store/categoryStore";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { addMonths, endOfMonth, format, parseISO } from "date-fns";
+import { ChevronLeft, ChevronRight, Copy, List, Pencil, Plus, Trash2 } from "lucide-react";
+import { BudgetForm } from "@/components/budget/BudgetForm";
+import { CategoryIcon } from "@/components/categories/CategoryIcon";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { Chip, ChipRow, SearchField, SortSelect } from "@/components/shared/ListControls";
+import { ListCard, ListRow } from "@/components/shared/ListRow";
+import { Modal } from "@/components/shared/Modal";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { ProgressBar } from "@/components/shared/ProgressBar";
+import { Button } from "@/components/ui/button";
+import { Menu } from "@/components/ui/menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useBudgetProgress, type BudgetRow } from "@/hooks/useBudgetProgress";
+import { useCategories } from "@/hooks/useCategories";
+import { useCurrency } from "@/hooks/useCurrency";
+import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
 import { useTransactions } from "@/hooks/useTransactions";
-import { useUIStore } from "@/store/uiStore";
-import { CurrencyInput } from "@/components/ui/currency-input";
-import { Select } from "@/components/ui/select";
-import { CURRENCIES } from "@/lib/constants";
-import { parseCurrencyInput } from "@/lib/utils";
-import type { ApiBudget } from "@/lib/api";
-import { FlowBuddy } from "@/components/shared/FlowBuddy";
+import { formatDay, matchesQuery } from "@/lib/listing";
+import { cn, monthKey, todayISO } from "@/lib/utils";
+import { useBudgetStore } from "@/store/budgetStore";
+import { showToast } from "@/store/toastStore";
+import { useTransactionStore } from "@/store/transactionStore";
 
-function formatCurrency(amount: number, currency: string) {
-  const cfg = CURRENCIES[currency as keyof typeof CURRENCIES] ?? CURRENCIES.IDR;
-  return new Intl.NumberFormat(cfg.locale, {
-    style: "currency",
-    currency: cfg.code,
-    minimumFractionDigits: cfg.decimals,
-    maximumFractionDigits: cfg.decimals,
-  }).format(amount);
-}
+type Sort = "ratio" | "left" | "amount" | "name";
+type Filter = "all" | BudgetRow["status"];
 
-function BudgetProgress({
-  spent,
-  limit,
-  currency,
-}: {
-  spent: number;
-  limit: number;
-  currency: string;
-}) {
-  const pct = limit > 0 ? Math.min((spent / limit) * 100, 100) : 0;
-  const over = spent > limit && limit > 0;
-  const warn = pct >= 75 && !over;
+const SORTS: ReadonlyArray<{ value: Sort; label: string }> = [
+  { value: "ratio", label: "Paling terpakai" },
+  { value: "left", label: "Sisa paling sedikit" },
+  { value: "amount", label: "Batas terbesar" },
+  { value: "name", label: "Nama A–Z" },
+];
 
-  return (
-    <div className="space-y-1.5">
-      <div className="flex justify-between text-xs text-muted-foreground">
-        <span>{formatCurrency(spent, currency)} digunakan</span>
-        <span
-          className={
-            over
-              ? "text-destructive font-medium"
-              : warn
-                ? "text-amber-600 dark:text-amber-400 font-medium"
-                : ""
-          }
-        >
-          {over
-            ? "Melebihi anggaran!"
-            : warn
-              ? `${Math.round(pct)}% terpakai`
-              : `Sisa ${formatCurrency(limit - spent, currency)}`}
-        </span>
-      </div>
-      <div className="progress-flow h-2.5 overflow-hidden rounded-full bg-muted">
-        <div
-          className={`h-full rounded-full transition-all duration-700 ${over ? "bg-destructive" : warn ? "bg-warning" : "bg-gradient-to-r from-brand-navy via-[#86a941] to-brand-lime"}`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-    </div>
-  );
-}
+const COMPARE: Record<Sort, (a: BudgetRow, b: BudgetRow) => number> = {
+  ratio: (a, b) => b.ratio - a.ratio,
+  left: (a, b) => a.limit - a.spent - (b.limit - b.spent),
+  amount: (a, b) => b.limit - a.limit,
+  name: (a, b) => a.name.localeCompare(b.name, "id"),
+};
+
+const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
+  { key: "all", label: "Semua" },
+  { key: "over", label: "Lewat batas" },
+  { key: "warning", label: "Hampir habis" },
+  { key: "safe", label: "Aman" },
+];
+
+// Below this many budgets everything is visible at once; search would be noise.
+const SEARCH_FROM = 6;
+
+const shiftMonth = (month: string, by: number) =>
+  format(addMonths(parseISO(`${month}-01`), by), "yyyy-MM");
+
+const lastDayOf = (month: string) =>
+  format(endOfMonth(parseISO(`${month}-01`)), "yyyy-MM-dd");
 
 export default function BudgetPage() {
-  const {
-    budgets,
-    loading,
-    currentMonth,
-    fetchBudgets,
-    deleteBudget,
-    copyFromPreviousMonth,
-  } = useBudgetStore();
-  const { categories } = useCategoryStore();
+  const router = useRouter();
+  const { loading, fetchBudgets, upsertBudget, deleteBudget, copyFromPreviousMonth } =
+    useBudgetStore();
+  const { categories } = useCategories();
   const { transactions } = useTransactions();
-  const { currency } = useUIStore();
+  const replaceFilters = useTransactionStore((state) => state.replaceFilters);
+  const { fmt } = useCurrency();
+  const ledgerCurrency = useLedgerCurrency();
+  const money = (value: number) => fmt(value, { from: ledgerCurrency });
 
-  const [month, setMonth] = useState(currentMonth);
-  const [showForm, setShowForm] = useState(false);
-  const [editBudget, setEditBudget] = useState<ApiBudget | null>(null);
-  const [formCategoryId, setFormCategoryId] = useState("");
-  const [formAmount, setFormAmount] = useState("");
-  const [formLoading, setFormLoading] = useState(false);
-  const { upsertBudget } = useBudgetStore();
+  const thisMonth = monthKey(todayISO());
+  const [month, setMonth] = useState(thisMonth);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("ratio");
+  const [form, setForm] = useState<{
+    categoryId: string;
+    amount: number | null;
+    editing: boolean;
+  } | null>(null);
+  const [confirming, setConfirming] = useState<BudgetRow | null>(null);
+  const [copying, setCopying] = useState(false);
 
   useEffect(() => {
-    fetchBudgets(month);
+    void fetchBudgets(month);
   }, [month, fetchBudgets]);
 
-  const expenseCategories = categories.filter(
-    (c) =>
-      !c.archivedAt &&
-      !c.readOnly &&
-      (c.type === "expense" || c.type === "both"),
+  const { ready, rows, total, unbudgeted } = useBudgetProgress(month);
+  const monthName = formatDay(`${month}-01`, { month: "long", year: "numeric" });
+  const lastDay = lastDayOf(month);
+  const left = total.limit - total.spent;
+  const daysLeft =
+    month === thisMonth ? Number(lastDay.slice(8)) - Number(todayISO().slice(8)) + 1 : 0;
+
+  const visible = useMemo(
+    () =>
+      rows
+        .filter((row) => filter === "all" || row.status === filter)
+        .filter((row) => matchesQuery(query, [row.name], row.limit))
+        .sort(COMPARE[sort]),
+    [rows, filter, query, sort],
   );
 
-  function getSpent(categoryId: string) {
-    const [year, mon] = month.split("-").map(Number);
-    return transactions
-      .filter((t) => {
-        const d = new Date(t.date);
-        return (
-          t.type === "expense" &&
-          t.categoryId === categoryId &&
-          d.getFullYear() === year &&
-          d.getMonth() + 1 === mon
-        );
-      })
-      .reduce((s, t) => s + t.amount, 0);
-  }
+  const available = categories.filter(
+    (category) =>
+      !category.archivedAt &&
+      !category.readOnly &&
+      category.type !== "income" &&
+      (form?.editing
+        ? category.id === form.categoryId
+        : !rows.some((row) => row.budget.categoryId === category.id)),
+  );
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formCategoryId) {
-      alert("Please select a category.");
-      return;
-    }
-    setFormLoading(true);
+  const spentOf = (categoryId: string) =>
+    transactions
+      .filter(
+        (tx) =>
+          tx.type === "expense" && tx.categoryId === categoryId && tx.date.startsWith(month),
+      )
+      .reduce((sum, tx) => sum + tx.amount, 0);
+
+  const showTransactions = (categoryId: string) => {
+    replaceFilters({
+      type: "expense",
+      categoryIds: [categoryId],
+      dateFrom: `${month}-01`,
+      dateTo: lastDay,
+    });
+    router.push("/transactions");
+  };
+
+  const openNew = (categoryId = "") => setForm({ categoryId, amount: null, editing: false });
+
+  const copyPrevious = async () => {
+    setCopying(true);
     try {
-      const amount = parseCurrencyInput(formAmount);
-      if (!amount || amount <= 0) {
-        alert("Please enter a valid amount.");
-        setFormLoading(false);
-        return;
-      }
-      await upsertBudget(formCategoryId, amount, month);
-      setShowForm(false);
-      setEditBudget(null);
-      setFormCategoryId("");
-      setFormAmount("");
+      await copyFromPreviousMonth(month);
+      const copied = useBudgetStore
+        .getState()
+        .budgets.filter((budget) => budget.month === month).length;
+      showToast(
+        copied > rows.length
+          ? `${copied - rows.length} budget disalin dari bulan lalu`
+          : "Tidak ada budget baru untuk disalin dari bulan lalu",
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal menyalin budget", {
+        error: true,
+      });
     } finally {
-      setFormLoading(false);
+      setCopying(false);
     }
   };
-
-  const openEdit = (b: ApiBudget) => {
-    setEditBudget(b);
-    setFormCategoryId(b.categoryId);
-    setFormAmount(String(b.amount));
-    setShowForm(true);
-  };
-
-  const monthLabel = format(parseISO(`${month}-01`), "MMMM yyyy", {
-    locale: id,
-  });
-  const prevMonth = format(subMonths(parseISO(`${month}-01`), 1), "yyyy-MM");
-  const nextMonth = format(addMonths(parseISO(`${month}-01`), 1), "yyyy-MM");
-
-  const budgetedCategoryIds = new Set(budgets.map((b) => b.categoryId));
-  const availableCategories = expenseCategories.filter(
-    (c) => !budgetedCategoryIds.has(c.id) || editBudget?.categoryId === c.id,
-  );
 
   return (
-    <div className="space-y-6 sm:space-y-7">
-      <div className="flex items-center gap-3">
-        <FlowBuddy className="hidden sm:inline-flex" />
-        <div>
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.15em] text-kicker">
-            <Sparkles className="h-3.5 w-3.5" /> Rencana yang ramah
-          </p>
-          <h1 className="text-2xl font-bold tracking-[-0.025em] sm:text-3xl">
-            Rencana uang
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Beri uangmu arah, tanpa bikin hidup terasa sempit.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        kicker="Rencana yang ramah"
+        title="Budget"
+        description="Batas belanja per kategori, lengkap dengan sisanya."
+        actions={
+          <Button onClick={() => openNew()}>
+            <Plus className="h-4 w-4" /> Tambah
+          </Button>
+        }
+      />
 
-      {/* Month navigator */}
-      <div className="glass-surface flex flex-col gap-3 rounded-2xl border p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center justify-center gap-2 sm:justify-start">
-          <button
-            onClick={() => setMonth(prevMonth)}
-            aria-label="Bulan sebelumnya"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-accent transition-colors"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <span className="flex-1 text-center text-base font-semibold capitalize sm:min-w-[140px] sm:flex-none">
-            {monthLabel}
-          </span>
-          <button
-            onClick={() => setMonth(nextMonth)}
-            aria-label="Bulan berikutnya"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-accent transition-colors"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => copyFromPreviousMonth(month)}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent transition-colors sm:flex-none"
-          >
-            <Copy className="h-4 w-4" />
-            Salin bulan lalu
-          </button>
-          <button
-            onClick={() => {
-              setEditBudget(null);
-              setFormCategoryId("");
-              setFormAmount("");
-              setShowForm(true);
-            }}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors sm:flex-none"
-          >
-            <Plus className="h-4 w-4" />
-            Buat rencana
-          </button>
-        </div>
-      </div>
-
-      {/* Budget form */}
-      {showForm && (
-        <form
-          onSubmit={handleSave}
-          className="mf-card page-enter space-y-3 rounded-2xl border border-border bg-card p-5"
-        >
-          <h3 className="font-semibold">
-            {editBudget ? "Ubah rencana" : "Buat rencana per kategori"}
-          </h3>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Kategori</label>
-              <Select
-                required
-                value={formCategoryId}
-                onValueChange={setFormCategoryId}
-                disabled={!!editBudget}
-                placeholder="Pilih kategori"
-                options={(editBudget
-                  ? expenseCategories
-                  : availableCategories
-                ).map((category) => ({
-                  value: category.id,
-                  label: category.name,
-                }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">
-                Batas anggaran
-              </label>
-              <CurrencyInput
-                required
-                value={formAmount}
-                onChange={(val) => setFormAmount(val)}
-                className="rounded-lg focus:ring-2 focus:ring-primary"
-                placeholder="0"
-              />
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={formLoading}
-              className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
+      <section
+        aria-label={`Ringkasan ${monthName}`}
+        className="mf-card rounded-2xl border border-border bg-card p-3 sm:p-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Bulan sebelumnya"
+              onClick={() => setMonth(shiftMonth(month, -1))}
             >
-              {formLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Simpan
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowForm(false);
-                setEditBudget(null);
-              }}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent transition-colors"
+              <ChevronLeft className="h-5 w-5" />
+            </Button>
+            <h2 className="min-w-32 text-center text-base font-bold capitalize">{monthName}</h2>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Bulan berikutnya"
+              onClick={() => setMonth(shiftMonth(month, 1))}
             >
-              Batal
-            </button>
+              <ChevronRight className="h-5 w-5" />
+            </Button>
           </div>
-        </form>
-      )}
-
-      {/* Budget list */}
-      {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          <div className="flex items-center gap-1">
+            {month === thisMonth ? null : (
+              <Button variant="ghost" size="sm" onClick={() => setMonth(thisMonth)}>
+                Bulan ini
+              </Button>
+            )}
+            <Menu
+              label="Aksi budget"
+              disabled={copying}
+              items={[
+                {
+                  label: "Salin dari bulan lalu",
+                  icon: <Copy className="h-4 w-4" />,
+                  onSelect: () => void copyPrevious(),
+                },
+              ]}
+            />
+          </div>
         </div>
-      ) : budgets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-primary/20 bg-primary/[0.035] py-12 text-center text-muted-foreground">
-          <FlowBuddy className="mb-4" />
-          <p className="font-medium text-foreground">
-            Dompet kecilnya masih santai.
-          </p>
-          <p className="mt-1 text-sm">
-            Belum ada rencana untuk {monthLabel}. Yuk beri uangmu arah.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {budgets.map((b) => {
-            const spent = getSpent(b.categoryId);
-            // The API sends the category relation, but fall back to the loaded
-            // categories (and a neutral default) so a missing/deleted category
-            // can never crash the whole page.
-            const cat =
-              b.category ?? categories.find((c) => c.id === b.categoryId);
-            return (
-              <div
-                key={b.id}
-                className="mf-card interactive-lift space-y-3 rounded-2xl border border-border bg-card p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: cat?.color ?? "#94a3b8" }}
-                    />
-                    <span className="truncate font-medium text-sm">
-                      {cat?.name ?? "Kategori dihapus"}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-sm font-semibold">
-                      {formatCurrency(Number(b.amount), currency)}
-                    </span>
-                    <button
-                      onClick={() => openEdit(b)}
-                      aria-label="Ubah rencana"
-                      className="ml-1 inline-flex h-9 w-9 items-center justify-center rounded hover:bg-accent text-muted-foreground transition-colors"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={() => deleteBudget(b.id)}
-                      aria-label="Hapus rencana"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded hover:bg-destructive/10 text-destructive transition-colors"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-                <BudgetProgress
-                  spent={spent}
-                  limit={Number(b.amount)}
-                  currency={currency}
-                />
+        {rows.length > 0 ? (
+          <div className="px-2 pb-1 pt-3">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <p className="text-xs text-muted-foreground">
+                  {left >= 0 ? "Sisa budget" : "Lewat dari budget"}
+                </p>
+                <p
+                  className={cn(
+                    "text-2xl font-black leading-tight tabular-nums sm:text-3xl",
+                    left < 0 && "text-destructive",
+                  )}
+                >
+                  {money(Math.abs(left))}
+                </p>
               </div>
-            );
-          })}
+              {left > 0 && daysLeft > 0 ? (
+                <p className="text-right text-xs text-muted-foreground">
+                  Aman dipakai
+                  <strong className="block text-sm tabular-nums text-foreground">
+                    {money(Math.floor(left / daysLeft))}/hari
+                  </strong>
+                </p>
+              ) : null}
+            </div>
+            <ProgressBar
+              ratio={total.ratio}
+              status={total.status}
+              label="Total budget terpakai"
+              className="mt-3 h-2.5"
+            />
+            <p className="mt-2 text-xs tabular-nums text-muted-foreground">
+              Terpakai {money(total.spent)} dari {money(total.limit)}
+            </p>
+          </div>
+        ) : null}
+      </section>
+
+      {rows.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {rows.length >= SEARCH_FROM ? (
+            <SearchField
+              label="Cari budget"
+              placeholder="Cari kategori"
+              value={query}
+              onChange={setQuery}
+              className="basis-3/5 sm:max-w-xs"
+            />
+          ) : null}
+          <ChipRow
+            label="Filter budget"
+            className={
+              rows.length >= SEARCH_FROM
+                ? "order-last basis-full"
+                : "mx-0 min-w-0 flex-1 px-0"
+            }
+          >
+            {FILTERS.map(({ key, label }) => (
+              <Chip
+                key={key}
+                active={filter === key}
+                count={
+                  key === "all"
+                    ? rows.length
+                    : rows.filter((row) => row.status === key).length
+                }
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </Chip>
+            ))}
+          </ChipRow>
+          <SortSelect value={sort} onChange={setSort} options={SORTS} />
         </div>
+      ) : null}
+
+      {(loading || !ready) && rows.length === 0 ? (
+        <div role="status" aria-label="Memuat budget" className="space-y-2">
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-20" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title={`Belum ada budget untuk ${monthName}`}
+          description="Mulai dari satu kategori yang paling sering bikin boros."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={() => void copyPrevious()} disabled={copying}>
+                <Copy className="h-4 w-4" /> Salin bulan lalu
+              </Button>
+              <Button onClick={() => openNew()}>
+                <Plus className="h-4 w-4" /> Buat budget
+              </Button>
+            </div>
+          }
+        />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          title="Tidak ada yang cocok"
+          description="Ubah kata pencarian atau filternya."
+          action={
+            <Button
+              variant="outline"
+              onClick={() => {
+                setQuery("");
+                setFilter("all");
+              }}
+            >
+              Lihat semua budget
+            </Button>
+          }
+        />
+      ) : (
+        <ListCard label="Daftar budget">
+          {visible.map((row) => (
+            <ListRow
+              key={row.budget.id}
+              className="pb-3"
+              onOpen={() => showTransactions(row.budget.categoryId)}
+              openLabel={`Lihat transaksi ${row.name} ${monthName}`}
+              icon={
+                <CategoryIcon
+                  category={{
+                    color: row.color,
+                    icon:
+                      categories.find((category) => category.id === row.budget.categoryId)
+                        ?.icon ?? row.budget.category?.icon,
+                  }}
+                />
+              }
+              title={row.name}
+              details={`${money(row.spent)} dari ${money(row.limit)}`}
+              value={
+                <span
+                  className={cn(
+                    "block text-right",
+                    row.status === "over" && "text-destructive",
+                    row.status === "warning" && "text-amber-700 dark:text-amber-400",
+                  )}
+                >
+                  <span className="block text-xs font-medium text-muted-foreground">
+                    {row.status === "over" ? "Lewat" : "Sisa"}
+                  </span>
+                  {money(Math.abs(row.limit - row.spent))}
+                </span>
+              }
+              actions={
+                <Menu
+                  label={`Aksi budget ${row.name}`}
+                  items={[
+                    {
+                      label: "Lihat transaksi",
+                      icon: <List className="h-4 w-4" />,
+                      onSelect: () => showTransactions(row.budget.categoryId),
+                    },
+                    {
+                      label: "Ubah batas",
+                      icon: <Pencil className="h-4 w-4" />,
+                      onSelect: () =>
+                        setForm({
+                          categoryId: row.budget.categoryId,
+                          amount: row.limit,
+                          editing: true,
+                        }),
+                    },
+                    {
+                      label: "Hapus",
+                      icon: <Trash2 className="h-4 w-4" />,
+                      destructive: true,
+                      onSelect: () => setConfirming(row),
+                    },
+                  ]}
+                />
+              }
+            >
+              <ProgressBar
+                ratio={row.ratio}
+                status={row.status}
+                label={`Budget ${row.name} terpakai`}
+                className="mx-2"
+              />
+            </ListRow>
+          ))}
+        </ListCard>
       )}
+
+      {rows.length > 0 && unbudgeted.length > 0 ? (
+        <section aria-label="Pengeluaran tanpa budget">
+          <h2 className="mb-2 text-sm font-bold">Ada pengeluaran tanpa budget</h2>
+          <div className="flex flex-wrap gap-2">
+            {unbudgeted.slice(0, 5).map(({ category, spent }) => (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => openNew(category.id)}
+                className="focus-ring inline-flex min-h-10 items-center gap-2 rounded-full border border-dashed border-border bg-card/70 px-3.5 text-sm font-semibold hover:bg-accent"
+              >
+                <Plus className="h-4 w-4 text-muted-foreground" /> {category.name}
+                <span className="font-normal tabular-nums text-muted-foreground">
+                  {money(spent)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <Modal
+        open={form !== null}
+        onClose={() => setForm(null)}
+        title={form?.editing ? "Ubah batas budget" : "Budget baru"}
+        description={monthName}
+      >
+        {form ? (
+          <BudgetForm
+            categories={available}
+            initial={form}
+            editing={form.editing}
+            spentOf={spentOf}
+            onSubmit={async (categoryId, amount) => {
+              await upsertBudget(categoryId, amount, month);
+              setForm(null);
+              showToast("Budget tersimpan");
+            }}
+            onCancel={() => setForm(null)}
+          />
+        ) : null}
+      </Modal>
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={`Hapus budget ${confirming?.name ?? ""}?`}
+        description={`Batas untuk ${monthName} dihapus. Transaksinya tetap ada.`}
+        confirmLabel="Hapus"
+        destructive
+        onConfirm={async () => {
+          if (!confirming) return;
+          try {
+            await deleteBudget(confirming.budget.id);
+            showToast("Budget dihapus");
+          } catch (error) {
+            showToast(error instanceof Error ? error.message : "Gagal menghapus budget", {
+              error: true,
+            });
+          }
+        }}
+        onClose={() => setConfirming(null)}
+      />
     </div>
   );
 }

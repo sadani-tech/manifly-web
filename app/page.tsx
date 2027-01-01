@@ -29,7 +29,7 @@ export default async function Home() {
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-2">
           <div>
             <span className="inline-flex rounded-full border border-black/15 bg-white px-3 py-1 text-xs font-black uppercase tracking-[.13em] dark:bg-white/10">
-              Personal finance · WhatsApp · PWA
+              Keuangan pribadi · Web & WhatsApp
             </span>
             <h1 className="mt-6 max-w-3xl text-5xl font-black leading-[.95] tracking-[-.055em] sm:text-7xl">
               Biar uang nggak <span className="text-[#6b8e23] dark:text-brand-lime">asal terbang.</span>
@@ -54,8 +54,8 @@ export default async function Home() {
               </Link>
             </div>
             <p className="mt-5 text-sm opacity-60">
-              Semua fitur pengelolaan uang di web tetap gratis. Membership
-              hanya untuk menambah kapasitas layanan WhatsApp.
+              Gratis untuk mulai mencatat. Paket berbayar menambah kapasitas
+              budget, pocket, dan WhatsApp.
             </p>
           </div>
           <div className="relative mx-auto w-full max-w-lg rounded-[2.4rem] border-2 border-[#151515] bg-[#151515] p-5 text-white shadow-[12px_12px_0_#c9f45a]">
@@ -67,7 +67,7 @@ export default async function Home() {
               className="absolute -right-5 -top-8 h-24 w-24 rotate-6"
             />
             <p className="text-xs font-black uppercase tracking-[.16em] text-brand-lime">
-              WhatsApp demo
+              Contoh di WhatsApp
             </p>
             <div className="mt-5 space-y-3 text-sm">
               <p className="ml-auto w-fit rounded-2xl rounded-br-sm bg-[#176c4b] px-4 py-3">
@@ -112,7 +112,7 @@ export default async function Home() {
             <h2 className="mt-3 text-4xl font-black tracking-[-.04em]">Mulai gratis, tambah kapasitas saat kamu membutuhkannya.</h2>
           </div>
           <PricingGrid {...catalog} />
-          <div className="mt-8 text-center"><Link href="/pricing" className="font-black underline underline-offset-4">Detail pricing dan kebijakan billing</Link></div>
+          <div className="mt-8 text-center"><Link href="/pricing" className="font-black underline underline-offset-4">Detail harga dan pembayaran</Link></div>
         </div>
       </section>
 

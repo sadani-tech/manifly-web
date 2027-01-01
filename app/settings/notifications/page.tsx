@@ -1,192 +1,84 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Bell, BellOff, Clock, AlertTriangle } from "lucide-react";
-import { useNotificationStore, ALL_DAYS } from "@/store/notificationStore";
-import { requestNotificationPermission, showDailyReminderNotification } from "@/lib/notifications";
-import { WebPushSettings } from "@/components/settings/WebPushSettings";
-import { WhatsAppDailyReminder } from "@/components/settings/WhatsAppDailyReminder";
+import { useCallback, useEffect, useState } from "react";
+import { SectionCard } from "@/components/dashboard/SectionCard";
+import { DailyReminderSettings } from "@/components/settings/DailyReminderSettings";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { SwitchField } from "@/components/ui/switch";
+import { WhatsappNotificationSettings } from "@/components/whatsapp/WhatsappNotificationSettings";
+import { whatsappV2Api, type WhatsappStatus } from "@/lib/api";
+import { requestNotificationPermission, showDailyReminderNotification } from "@/lib/notifications";
+import { useNotificationStore } from "@/store/notificationStore";
+import { showToast } from "@/store/toastStore";
+
+const BLOCKED = "Notifikasi diblokir. Izinkan dulu di pengaturan browser.";
 
 export default function NotificationSettingsPage() {
-  const {
-    reminderEnabled,
-    reminderTime,
-    activeDays,
-    overBudgetEnabled,
-    setReminderEnabled,
-    setReminderTime,
-    toggleDay,
-    setOverBudgetEnabled,
-  } = useNotificationStore();
+  const overBudgetEnabled = useNotificationStore((state) => state.overBudgetEnabled);
+  const setOverBudgetEnabled = useNotificationStore((state) => state.setOverBudgetEnabled);
+  const [blocked, setBlocked] = useState(false);
+  const [whatsapp, setWhatsapp] = useState<WhatsappStatus | null>(null);
 
-  const [permission, setPermission] = useState<NotificationPermission>("default");
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setPermission(Notification.permission);
-    }
+  const loadWhatsapp = useCallback(() => {
+    whatsappV2Api
+      .status()
+      .then(setWhatsapp)
+      .catch(() => setWhatsapp(null));
   }, []);
+  useEffect(() => {
+    setBlocked("Notification" in window && Notification.permission === "denied");
+    loadWhatsapp();
+  }, [loadWhatsapp]);
 
-  async function handleToggleReminder(checked: boolean) {
-    if (checked) {
-      const p = await requestNotificationPermission();
-      setPermission(p);
-      if (p !== "granted") return;
-    }
-    setReminderEnabled(checked);
-  }
-
-  async function handleTestNotification() {
-    const p = await requestNotificationPermission();
-    setPermission(p);
-    if (p === "granted") {
-      await showDailyReminderNotification();
-    }
-  }
+  const allowed = async () => {
+    const granted = (await requestNotificationPermission()) === "granted";
+    const denied = !granted && "Notification" in window && Notification.permission === "denied";
+    setBlocked(denied);
+    // When blocked, the notice on this page already says so.
+    if (!granted && !denied) showToast("Izinkan notifikasi dulu.", { error: true });
+    return granted;
+  };
 
   return (
-    <div className="max-w-lg mx-auto space-y-8 py-4">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Bell className="h-6 w-6" />
-          Pengaturan notifikasi
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Configure your daily reminder to log transactions.
-        </p>
-      </div>
-
-      {/* Permission banner */}
-      {permission === "denied" && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          Notifications are blocked in your browser. Please enable them in your browser settings to use this feature.
-        </div>
-      )}
-
-      {/* Master toggle */}
-      <div className="rounded-lg border p-4 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <Label className="text-base font-semibold">Daily Reminder</Label>
-            <p className="text-sm text-muted-foreground">
-              Receive a push notification to log your transactions.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={reminderEnabled}
-            onClick={() => handleToggleReminder(!reminderEnabled)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              reminderEnabled ? "bg-primary" : "bg-input"
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
-                reminderEnabled ? "translate-x-6" : "translate-x-1"
-              }`}
-            />
-          </button>
-        </div>
-
-        {/* Time picker */}
-        <div className={`space-y-2 ${!reminderEnabled ? "opacity-40 pointer-events-none" : ""}`}>
-          <Label htmlFor="reminder-time" className="flex items-center gap-1.5 text-sm font-medium">
-            <Clock className="h-4 w-4" />
-            Reminder Time
-          </Label>
-          <input
-            id="reminder-time"
-            type="time"
-            value={reminderTime}
-            onChange={(e) => setReminderTime(e.target.value)}
-            className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
-          />
-        </div>
-
-        {/* Day selector */}
-        <div className={`space-y-2 ${!reminderEnabled ? "opacity-40 pointer-events-none" : ""}`}>
-          <Label className="text-sm font-medium">Active Days</Label>
-          <div className="flex flex-wrap gap-2">
-            {ALL_DAYS.map((day) => (
-              <button
-                key={day}
-                type="button"
-                onClick={() => toggleDay(day)}
-                className={`rounded-full px-3 py-1 text-xs font-medium border transition-colors ${
-                  activeDays.includes(day)
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-background text-muted-foreground border-input hover:border-primary"
-                }`}
-              >
-                {day}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Over-budget alert toggle */}
-      <div className="rounded-lg border p-4 space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <Label className="text-base font-semibold flex items-center gap-1.5">
-              <AlertTriangle className="h-4 w-4 text-amber-500" />
-              Peringatan rencana terlewati
-            </Label>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Dapatkan kabar saat pengeluaran melewati batas yang kamu buat.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={overBudgetEnabled}
+    <div className="max-w-2xl space-y-4 sm:space-y-5">
+      <PageHeader
+        title="Notifikasi"
+        description="Pilih kabar yang ingin kamu terima."
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
             onClick={async () => {
-              if (!overBudgetEnabled) {
-                const p = await requestNotificationPermission();
-                setPermission(p);
-                if (p !== "granted") return;
-              }
-              setOverBudgetEnabled(!overBudgetEnabled);
+              if (await allowed()) await showDailyReminderNotification();
             }}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              overBudgetEnabled ? "bg-primary" : "bg-input"
-            }`}
           >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
-                overBudgetEnabled ? "translate-x-6" : "translate-x-1"
-              }`}
-            />
-          </button>
-        </div>
-      </div>
-
-      {/* Test button */}
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={handleTestNotification}
-        className="flex items-center gap-2"
-      >
-        {permission === "granted" ? (
-          <Bell className="h-4 w-4" />
-        ) : (
-          <BellOff className="h-4 w-4" />
-        )}
-        Send Test Notification
-      </Button>
-
-      {permission === "granted" && (
-        <p className="text-xs text-muted-foreground">
-          Notifications permission: granted. Your reminder will fire at {reminderTime} on active days.
+            Kirim contoh
+          </Button>
+        }
+      />
+      {blocked ? (
+        <p
+          role="alert"
+          className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          {BLOCKED}
         </p>
-      )}
-      <WebPushSettings />
-      <WhatsAppDailyReminder />
+      ) : null}
+      <DailyReminderSettings allowed={allowed} />
+      <SectionCard title="Budget">
+        <SwitchField
+          label="Budget terlewati"
+          hint="Muncul di perangkat ini selama Manifly terbuka."
+          checked={overBudgetEnabled}
+          onChange={async (checked) => {
+            if (!checked || (await allowed())) setOverBudgetEnabled(checked);
+          }}
+        />
+      </SectionCard>
+      {whatsapp?.linked ? (
+        <WhatsappNotificationSettings status={whatsapp} onChanged={loadWhatsapp} />
+      ) : null}
     </div>
   );
 }
