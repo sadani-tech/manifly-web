@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronDown, CircleHelp, LogOut, MessageCircle, MessageCircleMore, Settings, UserCircle } from "lucide-react";
+import { ChevronDown, CircleHelp, Eye, EyeOff, LogOut, MessageCircle, MessageCircleMore, Settings, UserCircle } from "lucide-react";
 import { ThemePicker } from "@/components/layout/ThemeToggle";
 import { isActivePath } from "@/components/layout/navIcons";
 import { BrandMark } from "@/components/shared/Logo";
 import { ActivePocketSwitcher } from "@/components/layout/ActivePocketSwitcher";
 import { ALL_NAV_ITEMS } from "@/lib/constants";
 import { useAuthStore } from "@/store/authStore";
+import { useUIStore } from "@/store/uiStore";
 import { clearSessionData } from "@/store/clearSessionData";
 import { apiAssetUrl, whatsappV2Api, type WhatsappStatus } from "@/lib/api";
 import { ContextualHelpDrawer } from "@/components/help/ContextualHelpDrawer";
@@ -38,6 +39,8 @@ export const Header: React.FC = () => {
   const router = useRouter();
   const title = titleForPath(pathname);
   const { user, logout } = useAuthStore();
+  const hideAmounts = useUIStore((state) => state.hideAmounts);
+  const toggleHideAmounts = useUIStore((state) => state.toggleHideAmounts);
   const [profileOpen, setProfileOpen] = useState(false);
   const [whatsapp, setWhatsapp] = useState<WhatsappStatus | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -91,6 +94,7 @@ export const Header: React.FC = () => {
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {v2Flags.whatsappBanner && whatsapp && whatsapp.state !== "channel_unavailable" && <Link href="/settings/whatsapp" aria-label={whatsapp.state === "connected" ? "WhatsApp terhubung" : "WhatsApp belum terhubung"} title={whatsapp.state === "connected" ? "WhatsApp terhubung" : "Hubungkan WhatsApp"} className="focus-ring relative hidden h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground sm:flex"><MessageCircle className="h-5 w-5" /><span className={`absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-card ${whatsapp.state === "connected" ? "bg-emerald-500" : "bg-amber-500"}`} /></Link>}
+        <button type="button" onClick={toggleHideAmounts} aria-pressed={hideAmounts} aria-label="Sembunyikan nominal" title={hideAmounts ? "Tampilkan nominal" : "Sembunyikan nominal"} className="focus-ring flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground">{hideAmounts ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button>
         {v2Flags.help && <button type="button" onClick={() => setHelpOpen(true)} aria-label={`Buka panduan untuk ${title}`} title="Panduan halaman ini" className="focus-ring flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground"><CircleHelp className="h-5 w-5" /></button>}
         {user && (
           <div className="relative ml-1">

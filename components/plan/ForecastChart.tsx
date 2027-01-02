@@ -12,19 +12,21 @@ import {
 } from "recharts";
 import { ChartTooltip } from "@/components/charts/ChartTooltip";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { useMoney } from "@/hooks/useMoney";
 import type { ApiForecast } from "@/lib/api";
 import { formatDay } from "@/lib/listing";
-import { compactNumber, pocketMoney } from "@/lib/pockets";
+import { compactNumber } from "@/lib/pockets";
 
 const SHORT = { day: "numeric", month: "short" } as const;
 
 /** Expected balance per day. One series, so the card title names it. */
 export function ForecastChart({ forecast }: { forecast: ApiForecast }) {
   const reducedMotion = useReducedMotion();
+  const { money, hidden } = useMoney();
   return (
     <div
       role="img"
-      aria-label={`Perkiraan saldo ${forecast.horizon} hari, dari ${pocketMoney(forecast.startingBalance, forecast.currency)} menjadi ${pocketMoney(forecast.endingBalance, forecast.currency)}`}
+      aria-label={`Perkiraan saldo ${forecast.horizon} hari, dari ${money(forecast.startingBalance, forecast.currency)} menjadi ${money(forecast.endingBalance, forecast.currency)}`}
       className="h-52"
     >
       <ResponsiveContainer width="100%" height="100%">
@@ -45,7 +47,7 @@ export function ForecastChart({ forecast }: { forecast: ApiForecast }) {
             tickLine={false}
             axisLine={false}
             width={48}
-            tickFormatter={(value: number) => compactNumber(value)}
+            tickFormatter={(value: number) => (hidden ? "•••" : compactNumber(value))}
           />
           {forecast.negativeRisk ? (
             <ReferenceLine y={0} stroke="var(--destructive)" />
@@ -59,7 +61,7 @@ export function ForecastChart({ forecast }: { forecast: ApiForecast }) {
                 <ChartTooltip
                   title={formatDay(point.date)}
                   rows={[
-                    { label: "Saldo", value: pocketMoney(point.balance, forecast.currency) },
+                    { label: "Saldo", value: money(point.balance, forecast.currency) },
                   ]}
                   notes={point.events}
                 />

@@ -6,45 +6,55 @@ import {
   Archive,
   ArrowRight,
   ArrowRightLeft,
-  Check,
   LogOut,
   MailOpen,
   Pencil,
   Plus,
   Scale,
+  Trash2,
   Users,
 } from "lucide-react";
 import { BalanceForm } from "@/components/pockets/BalanceForm";
-import { PocketForm } from "@/components/pockets/PocketForm";
+import { PocketCard } from "@/components/pockets/PocketCard";
+import { PocketForm, type PocketFormValues } from "@/components/pockets/PocketForm";
 import { SharePanel } from "@/components/pockets/SharePanel";
 import { TransferForm } from "@/components/pockets/TransferForm";
+import { WealthCard } from "@/components/pockets/WealthCard";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { SearchField, SortSelect } from "@/components/shared/ListControls";
 import { ListCard, ListRow } from "@/components/shared/ListRow";
 import { Modal } from "@/components/shared/Modal";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { StatTile } from "@/components/shared/StatTile";
 import { Button } from "@/components/ui/button";
 import { Menu, type MenuItem } from "@/components/ui/menu";
+import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   accountsApi,
   membershipApi,
+  netWorthApi,
   transfersApi,
   type ApiAccount,
+  type ApiNetWorth,
   type ApiTransfer,
   type EffectiveEntitlement,
 } from "@/lib/api";
-import { formatDay, matchesQuery, relativeDay } from "@/lib/listing";
-import { pocketBalance, pocketMoney, POCKET_TYPES, ROLE_LABELS } from "@/lib/pockets";
+import { useMoney } from "@/hooks/useMoney";
+import { assignColors, NAVY_CARD } from "@/lib/cardColors";
+import { formatDay, matchesQuery } from "@/lib/listing";
+import { POCKET_TYPES } from "@/lib/pockets";
 import { cn } from "@/lib/utils";
 import { useAccountStore } from "@/store/accountStore";
 import { showToast } from "@/store/toastStore";
 import { useTransactionStore } from "@/store/transactionStore";
+import { useUIStore } from "@/store/uiStore";
 
 type Sort = "default" | "balance" | "activity" | "name";
 type Dialog =
-  | { kind: "create" | "transfer"; pocket?: ApiAccount }
+  | { kind: "create"; pocket?: undefined }
+  /** `into` fills in the receiving side, to pay a credit card. */
+  | { kind: "transfer"; pocket?: ApiAccount; into?: boolean }
+  | { kind: "undo-transfer"; transfer: ApiTransfer; pocket?: undefined }
   | { kind: "edit" | "balance" | "share" | "archive" | "leave"; pocket: ApiAccount };
 
 const SORTS: ReadonlyArray<{ value: Sort; label: string }> = [
@@ -66,14 +76,37 @@ const COMPARE: Record<Sort, (a: ApiAccount, b: ApiAccount) => number> = {
 const CONTROLS_FROM = 4;
 const TRANSFERS_SHOWN = 5;
 
+const VIEWS = [
+  { value: "stack", label: "Tumpuk" },
+  { value: "full", label: "Penuh" },
+] as const;
+
+/** What can be edited later; the balance has its own form. */
+const detailsOf = (values: PocketFormValues) => ({
+  name: values.name,
+  type: values.type,
+  currency: values.currency,
+  color: values.color,
+  lastFour: values.lastFour,
+  creditLimit: values.creditLimit,
+  dueDay: values.dueDay,
+});
+
 export default function PocketsPage() {
   const refreshActiveContext = useAccountStore((state) => state.fetchAccounts);
   const activeAccountId = useAccountStore((state) => state.activeAccountId);
   const setActiveAccount = useAccountStore((state) => state.setActiveAccount);
   const fetchTransactions = useTransactionStore((state) => state.fetchTransactions);
 
+  const view = useUIStore((state) => state.pocketView);
+  const setView = useUIStore((state) => state.setPocketView);
+  const { money } = useMoney();
+
   const [pockets, setPockets] = useState<ApiAccount[] | null>(null);
   const [transfers, setTransfers] = useState<ApiTransfer[]>([]);
+  const [netWorth, setNetWorth] = useState<ApiNetWorth | null>(null);
+  // Which card of the stack is pulled out; the one in use to begin with.
+  const [pulled, setPulled] = useState<string | null>();
   const [showAllTransfers, setShowAllTransfers] = useState(false);
   const [limit, setLimit] = useState<EffectiveEntitlement | null>(null);
   const [query, setQuery] = useState("");
@@ -90,6 +123,8 @@ export default function PocketsPage() {
       setPockets(accountRows);
       setTransfers(transferRows);
       await refreshActiveContext();
+      // The page is complete without it, so a failure here stays quiet.
+      await netWorthApi.get().then(setNetWorth, () => undefined);
     } catch (error) {
       setPockets((current) => current ?? []);
       showToast(error instanceof Error ? error.message : "Pocket belum bisa dimuat", {
@@ -129,16 +164,15 @@ export default function PocketsPage() {
       )
       .sort(COMPARE[sort]);
 
-  const totals = useMemo(() => {
-    const byCurrency = new Map<string, { assets: number; bills: number }>();
-    for (const pocket of owned) {
-      const total = byCurrency.get(pocket.currency) ?? { assets: 0, bills: 0 };
-      if (pocket.type === "credit_card") total.bills += Math.abs(pocket.balance);
-      else total.assets += pocket.balance;
-      byCurrency.set(pocket.currency, total);
-    }
-    return [...byCurrency.entries()];
-  }, [owned]);
+  const colors = useMemo(
+    () =>
+      assignColors(
+        (pockets ?? [])
+          .filter((pocket) => !pocket.archivedAt)
+          .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "")),
+      ),
+    [pockets],
+  );
 
   const activate = async (pocket: ApiAccount) => {
     if (pocket.id === activeAccountId) return;
@@ -159,48 +193,32 @@ export default function PocketsPage() {
     await Promise.all([load(), affectsTransactions ? fetchTransactions() : undefined]);
   };
 
-  const attempt = async (task: () => Promise<unknown>, message: string) => {
+  const attempt = async (
+    task: () => Promise<unknown>,
+    message: string,
+    affectsTransactions = false,
+  ) => {
     try {
       await task();
-      await finish(message);
+      await finish(message, affectsTransactions);
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Perubahan gagal", { error: true });
     }
   };
 
   const menuFor = (pocket: ApiAccount): MenuItem[] => {
-    const use: MenuItem[] =
-      pocket.id === activeAccountId
-        ? []
-        : [
-            {
-              label: "Jadikan aktif",
-              icon: <Check className="h-4 w-4" />,
-              onSelect: () => void activate(pocket),
-            },
-          ];
     if (pocket.ownership === "shared")
-      return [
-        ...use,
-        ...(pocket.shareId
-          ? [
-              {
-                label: "Tinggalkan pocket",
-                icon: <LogOut className="h-4 w-4" />,
-                destructive: true,
-                onSelect: () => setDialog({ kind: "leave", pocket }),
-              },
-            ]
-          : []),
-      ];
+      return pocket.shareId
+        ? [
+            {
+              label: "Tinggalkan pocket",
+              icon: <LogOut className="h-4 w-4" />,
+              destructive: true,
+              onSelect: () => setDialog({ kind: "leave", pocket }),
+            },
+          ]
+        : [];
     return [
-      ...use,
-      {
-        label: "Transfer dari sini",
-        icon: <ArrowRightLeft className="h-4 w-4" />,
-        disabled: owned.length < 2,
-        onSelect: () => setDialog({ kind: "transfer", pocket }),
-      },
       {
         label: "Koreksi saldo",
         icon: <Scale className="h-4 w-4" />,
@@ -229,72 +247,44 @@ export default function PocketsPage() {
     ];
   };
 
-  const renderPocket = (pocket: ApiAccount) => {
-    const { icon: Icon, label } = POCKET_TYPES[pocket.type];
-    const active = pocket.id === activeAccountId;
-    return (
-      <ListRow
-        key={pocket.id}
-        className={cn(
-          "rounded-2xl border bg-card",
-          active ? "border-foreground/70" : "border-border",
-        )}
-        onOpen={active || pocket.archivedAt ? undefined : () => void activate(pocket)}
-        openLabel={`Jadikan ${pocket.name} pocket aktif`}
-        icon={
-          <span
-            aria-hidden
-            className={cn(
-              "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
-              active ? "bg-brand-lime text-brand-navy" : "bg-muted text-foreground",
-            )}
-          >
-            <Icon className="h-[1.1rem] w-[1.1rem]" />
-          </span>
-        }
-        title={pocket.name}
-        details={
-          <>
-            {[
-              active ? "Sedang dipakai" : null,
-              pocket.isDefault ? "Utama" : null,
-              label,
-              pocket.currency === "IDR" ? null : pocket.currency,
-              pocket.ownership === "shared"
-                ? `milik ${pocket.owner?.name ?? "orang lain"}, ${ROLE_LABELS[pocket.role]}`
-                : null,
-              pocket.readOnly ? "hanya lihat" : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-            <span className="hidden sm:inline">
-              {" · "}
-              {pocket.lastActivityAt
-                ? `terakhir ${relativeDay(pocket.lastActivityAt).toLowerCase()}`
-                : "belum ada transaksi"}
-            </span>
-            {pocket.restrictionGraceEndsAt && !pocket.restrictedAt ? (
-              <span className="block font-semibold text-amber-700 dark:text-amber-400">
-                Pilih pocket yang dipertahankan sebelum{" "}
-                {formatDay(pocket.restrictionGraceEndsAt)}
-              </span>
-            ) : null}
-          </>
-        }
-        value={
-          <>
-            {pocket.type === "credit_card" ? (
-              <span className="block text-xs font-medium text-muted-foreground">Tagihan</span>
-            ) : null}
-            <span className={cn(pocket.type !== "credit_card" && pocket.balance < 0 && "text-destructive")}>
-              {pocketBalance(pocket)}
-            </span>
-          </>
-        }
-        actions={<Menu label={`Aksi untuk ${pocket.name}`} items={menuFor(pocket)} />}
-      />
-    );
-  };
+  const opened = pulled === undefined ? activeAccountId : pulled;
+  const renderCards = (rows: ApiAccount[], label: string) => (
+    <ul
+      aria-label={label}
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)]",
+        view === "full" && "gap-3 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2",
+      )}
+    >
+      {rows.map((pocket) => (
+        <PocketCard
+          key={pocket.id}
+          pocket={pocket}
+          color={colors.get(pocket.id) ?? NAVY_CARD}
+          active={pocket.id === activeAccountId}
+          open={view === "full" || opened === pocket.id}
+          stacked={view === "stack"}
+          onToggle={
+            view === "stack"
+              ? () => setPulled(opened === pocket.id ? null : pocket.id)
+              : undefined
+          }
+          onActivate={() => void activate(pocket)}
+          onTransfer={
+            pocket.ownership === "owned" && owned.length > 1
+              ? () =>
+                  setDialog({
+                    kind: "transfer",
+                    pocket,
+                    into: pocket.type === "credit_card",
+                  })
+              : undefined
+          }
+          menu={menuFor(pocket)}
+        />
+      ))}
+    </ul>
+  );
 
   const limitReached = limit?.upgradeRequired ?? false;
   const shownOwned = arrange(owned);
@@ -334,16 +324,15 @@ export default function PocketsPage() {
         </p>
       ) : null}
 
-      {totals.map(([currency, total]) => (
-        <div key={currency} className="grid grid-cols-2 gap-3">
-          <StatTile
-            label={totals.length > 1 ? `Total saldo ${currency}` : "Total saldo"}
-            value={pocketMoney(total.assets, currency)}
-          />
-          <StatTile label="Tagihan kartu kredit" value={pocketMoney(total.bills, currency)} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
+        <div className="lg:sticky lg:top-24">
+          {pockets === null ? (
+            <Skeleton className="h-52" />
+          ) : (
+            <WealthCard pockets={owned} netWorth={netWorth} />
+          )}
         </div>
-      ))}
-
+        <div className="min-w-0 space-y-5">
       {owned.length + shared.length >= CONTROLS_FROM ? (
         <div className="flex items-center gap-2">
           <SearchField
@@ -365,9 +354,24 @@ export default function PocketsPage() {
       ) : (
         <>
           <section aria-label="Pocket milikmu">
-            <h2 className="mb-2 text-lg font-bold">Milikmu</h2>
+            <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-lg font-bold">
+                Milikmu
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+                  {owned.length}
+                </span>
+              </h2>
+              <div className="w-44">
+                <Segmented
+                  label="Tampilan kartu"
+                  value={view}
+                  onChange={setView}
+                  options={VIEWS}
+                />
+              </div>
+            </div>
             {shownOwned.length > 0 ? (
-              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:gap-3 lg:grid-cols-2">{shownOwned.map(renderPocket)}</ul>
+              renderCards(shownOwned, "Pocket milikmu")
             ) : (
               <p className="text-sm text-muted-foreground">
                 {query ? `Tidak ada pocket “${query}”.` : "Belum ada pocket."}
@@ -386,9 +390,7 @@ export default function PocketsPage() {
               </Link>
             </div>
             {shownShared.length > 0 ? (
-              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:gap-3 lg:grid-cols-2">
-                {shownShared.map(renderPocket)}
-              </ul>
+              renderCards(shownShared, "Pocket yang dibagikan ke kamu")
             ) : (
               <p className="text-sm text-muted-foreground">
                 {query
@@ -417,7 +419,20 @@ export default function PocketsPage() {
                     </>
                   }
                   details={[formatDay(transfer.date), transfer.notes].filter(Boolean).join(" · ")}
-                  value={pocketMoney(transfer.sourceAmount, transfer.sourceAccount?.currency)}
+                  value={money(transfer.sourceAmount, transfer.sourceAccount?.currency)}
+                  actions={
+                    <Menu
+                      label={`Aksi untuk transfer ${formatDay(transfer.date)}`}
+                      items={[
+                        {
+                          label: "Hapus transfer",
+                          icon: <Trash2 className="h-4 w-4" />,
+                          destructive: true,
+                          onSelect: () => setDialog({ kind: "undo-transfer", transfer }),
+                        },
+                      ]}
+                    />
+                  }
                 />
               ))}
           </ListCard>
@@ -432,6 +447,8 @@ export default function PocketsPage() {
           ) : null}
         </section>
       ) : null}
+        </div>
+      </div>
 
       <Modal open={dialog?.kind === "create"} onClose={close} title="Pocket baru">
         <PocketForm
@@ -446,8 +463,9 @@ export default function PocketsPage() {
         {dialog?.kind === "edit" ? (
           <PocketForm
             initial={dialog.pocket}
-            onSubmit={async ({ name, type, currency }) => {
-              await accountsApi.update(dialog.pocket.id, { name, type, currency });
+            currentColor={colors.get(dialog.pocket.id)?.value}
+            onSubmit={async (values) => {
+              await accountsApi.update(dialog.pocket.id, detailsOf(values));
               await finish("Perubahan tersimpan");
             }}
             onCancel={close}
@@ -476,9 +494,12 @@ export default function PocketsPage() {
           <TransferForm
             pockets={owned}
             initialSourceId={
-              dialog.pocket?.id ??
-              owned.find((pocket) => pocket.id === activeAccountId)?.id
+              (dialog.into ? undefined : dialog.pocket?.id) ??
+              owned.find(
+                (pocket) => pocket.id === activeAccountId && pocket.type !== "credit_card",
+              )?.id
             }
+            initialDestinationId={dialog.into ? dialog.pocket?.id : undefined}
             onDone={() => finish("Transfer tercatat", true)}
             onCancel={close}
           />
@@ -492,6 +513,19 @@ export default function PocketsPage() {
       >
         {dialog?.kind === "share" ? <SharePanel pocket={dialog.pocket} /> : null}
       </Modal>
+      <ConfirmDialog
+        open={dialog?.kind === "undo-transfer"}
+        title="Hapus transfer ini?"
+        description="Saldo kedua pocket kembali seperti sebelum transfer. Biaya adminnya ikut dihapus."
+        confirmLabel="Hapus"
+        destructive
+        onConfirm={() => {
+          if (dialog?.kind !== "undo-transfer") return;
+          const { id } = dialog.transfer;
+          void attempt(() => transfersApi.delete(id), "Transfer dihapus", true);
+        }}
+        onClose={close}
+      />
       <ConfirmDialog
         open={dialog?.kind === "archive"}
         title={`Arsipkan ${dialog?.pocket?.name ?? "pocket"}?`}

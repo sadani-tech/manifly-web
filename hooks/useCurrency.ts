@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useUIStore } from "@/store/uiStore";
 import { useExchangeRateStore } from "@/store/exchangeRateStore";
 import { CURRENCIES, DEFAULT_CURRENCY } from "@/lib/constants";
-import { formatCurrency, formatSignedAmount } from "@/lib/utils";
+import { formatCurrency, formatSignedAmount, maskedMoney } from "@/lib/utils";
 import type { CurrencyCode, CurrencyConfig } from "@/lib/types";
 
 interface Resolved {
@@ -27,6 +27,7 @@ interface Resolved {
 export function useCurrency() {
   const currency = useUIStore((s) => s.currency);
   const setCurrency = useUIStore((s) => s.setCurrency);
+  const hidden = useUIStore((s) => s.hideAmounts);
   const rates = useExchangeRateStore((s) => s.rates);
   const rateObservedAt = useExchangeRateStore((s) => s.observedAt);
   const rateStale = useExchangeRateStore((s) => s.stale);
@@ -78,13 +79,14 @@ export function useCurrency() {
         opts?: { compact?: boolean; from?: CurrencyCode },
       ): string => {
         const resolved = resolve(value, opts?.from);
+        if (hidden) return maskedMoney(resolved.config);
         return formatCurrency(resolved.value, {
           compact: opts?.compact,
           currency: resolved.config,
           approx: resolved.approx,
         });
       },
-    [resolve],
+    [resolve, hidden],
   );
 
   const fmtSigned = useMemo(
@@ -95,6 +97,7 @@ export function useCurrency() {
         from?: CurrencyCode,
       ): string => {
         const resolved = resolve(amount, from);
+        if (hidden) return maskedMoney(resolved.config);
         return formatSignedAmount(
           resolved.value,
           type,
@@ -102,7 +105,7 @@ export function useCurrency() {
           resolved.approx,
         );
       },
-    [resolve],
+    [resolve, hidden],
   );
 
   const switchTo = (code: CurrencyCode) => setCurrency(code);

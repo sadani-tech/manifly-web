@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { addMonths, endOfMonth, format, parseISO } from "date-fns";
-import { ChevronLeft, ChevronRight, Copy, List, Pencil, Plus, Trash2 } from "lucide-react";
+import { endOfMonth, format, parseISO } from "date-fns";
+import { Copy, List, Pencil, Plus, Trash2 } from "lucide-react";
 import { BudgetForm } from "@/components/budget/BudgetForm";
 import { CategoryIcon } from "@/components/categories/CategoryIcon";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { Chip, ChipRow, SearchField, SortSelect } from "@/components/shared/ListControls";
 import { ListCard, ListRow } from "@/components/shared/ListRow";
 import { Modal } from "@/components/shared/Modal";
+import { MonthSwitcher } from "@/components/shared/MonthSwitcher";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ProgressBar } from "@/components/shared/ProgressBar";
 import { Button } from "@/components/ui/button";
@@ -53,9 +54,6 @@ const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
 
 // Below this many budgets everything is visible at once; search would be noise.
 const SEARCH_FROM = 6;
-
-const shiftMonth = (month: string, by: number) =>
-  format(addMonths(parseISO(`${month}-01`), by), "yyyy-MM");
 
 const lastDayOf = (month: string) =>
   format(endOfMonth(parseISO(`${month}-01`)), "yyyy-MM-dd");
@@ -173,25 +171,7 @@ export default function BudgetPage() {
         className="mf-card rounded-2xl border border-border bg-card p-3 sm:p-4"
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Bulan sebelumnya"
-              onClick={() => setMonth(shiftMonth(month, -1))}
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
-            <h2 className="min-w-32 text-center text-base font-bold capitalize">{monthName}</h2>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Bulan berikutnya"
-              onClick={() => setMonth(shiftMonth(month, 1))}
-            >
-              <ChevronRight className="h-5 w-5" />
-            </Button>
-          </div>
+          <MonthSwitcher month={month} onChange={setMonth} />
           <div className="flex items-center gap-1">
             {month === thisMonth ? null : (
               <Button variant="ghost" size="sm" onClick={() => setMonth(thisMonth)}>

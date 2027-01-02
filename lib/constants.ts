@@ -138,6 +138,7 @@ export const DAILY_ITEMS = [
   { href: "/dashboard", label: "Beranda", icon: "LayoutDashboard" },
   { href: "/transactions", label: "Transaksi", icon: "ArrowLeftRight" },
   { href: "/budget", label: "Budget", icon: "PiggyBank" },
+  { href: "/bills", label: "Tagihan", icon: "ReceiptText" },
   { href: "/recurring", label: "Rutin", icon: "Repeat" },
   { href: "/debts", label: "Utang", icon: "HandCoins" },
 ] as const;

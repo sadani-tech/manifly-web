@@ -13,10 +13,10 @@ import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useMoney } from "@/hooks/useMoney";
 import { netWorthApi, type ApiNetWorth, type ApiNetWorthItem } from "@/lib/api";
 import { CURRENCIES, DEFAULT_CURRENCY } from "@/lib/constants";
 import { formatDay, matchesQuery, relativeDay } from "@/lib/listing";
-import { pocketMoney } from "@/lib/pockets";
 import type { CurrencyCode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { showToast } from "@/store/toastStore";
@@ -105,6 +105,7 @@ function Composition({
 }
 
 export default function NetWorthPage() {
+  const { money: show } = useMoney();
   const [summary, setSummary] = useState<ApiNetWorth | null>(null);
   // Kekayaan bersih mengagregasi seluruh pocket, jadi mata uang pelaporannya
   // dipilih user di sini (CUR-03), tidak mengikuti pocket aktif.
@@ -150,7 +151,7 @@ export default function NetWorthPage() {
   };
 
   const money = (value: number) =>
-    `${summary?.approximate ? "± " : ""}${pocketMoney(value, summary?.currency)}`;
+    `${summary?.approximate ? "± " : ""}${show(value, summary?.currency)}`;
   const previous = summary?.history[summary.history.length - 2];
   const delta = summary && previous ? summary.netWorth - previous.netWorth : 0;
   const allItems = summary?.items ?? [];
@@ -313,7 +314,7 @@ export default function NetWorthPage() {
                       ITEM_KINDS[item.type][item.kind] ?? item.kind,
                       item.excluded ? "tidak dihitung" : formatDay(item.valuedAt),
                     ].join(" · ")}
-                    value={`${item.type === "liability" ? "-" : ""}${pocketMoney(item.value, item.currency)}`}
+                    value={`${item.type === "liability" ? "-" : ""}${show(item.value, item.currency)}`}
                     actions={
                       <Menu
                         label={`Aksi untuk ${item.name}`}

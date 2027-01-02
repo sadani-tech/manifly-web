@@ -974,6 +974,11 @@ export interface ApiAccount {
   balance: number;
   color: string | null;
   icon: string | null;
+  /** Card details; only the owner receives the first two. */
+  lastFour?: string | null;
+  creditLimit?: number | null;
+  /** Day of the month a credit card bill is due. */
+  dueDay?: number | null;
   isDefault: boolean;
   archivedAt: string | null;
   restrictionReason?: string | null;
@@ -984,6 +989,7 @@ export interface ApiAccount {
   role: AccountRole;
   shareId: string | null;
   lastActivityAt: string | null;
+  createdAt?: string;
 }
 
 export interface ApiAccountShare {
@@ -1012,6 +1018,9 @@ export const accountsApi = {
     openingBalance: number;
     color?: string;
     icon?: string;
+    lastFour?: string | null;
+    creditLimit?: number | null;
+    dueDay?: number | null;
   }) =>
     request<ApiAccount>("/accounts", {
       method: "POST",
@@ -1020,7 +1029,10 @@ export const accountsApi = {
   update: (
     id: string,
     data: Partial<
-      Pick<ApiAccount, "name" | "type" | "currency" | "color" | "icon">
+      Pick<
+        ApiAccount,
+        "name" | "type" | "currency" | "color" | "icon" | "lastFour" | "creditLimit" | "dueDay"
+      >
     >,
   ) =>
     request<ApiAccount>(`/accounts/${id}`, {
@@ -1079,6 +1091,8 @@ export const transfersApi = {
   create: (
     data: Omit<ApiTransfer, "id" | "sourceAccount" | "destinationAccount"> & {
       idempotencyKey?: string;
+      /** Bank fee on top of the amount; recorded as its own expense. */
+      adminFee?: number;
     },
   ) =>
     request<ApiTransfer>("/transfers", {
@@ -1399,6 +1413,8 @@ export interface ApiTrackedSubscription {
   frequency: "weekly" | "monthly" | "yearly" | "custom";
   intervalDays: number | null;
   nextChargeAt: string;
+  /** First charge from today on that is not paid or skipped yet. */
+  upcomingAt?: string;
   accountId: string;
   categoryId: string | null;
   status: "active" | "paused" | "cancelled";
@@ -1432,6 +1448,70 @@ export const trackedSubscriptionsApi = {
     request<SubscriptionCandidate[]>("/subscriptions/detect", {
       method: "POST",
     }),
+};
+
+export interface BillRef {
+  source: "subscription" | "recurring";
+  sourceId: string;
+  dueDate: string;
+}
+
+/** One due date of a subscription or a recurring expense. */
+export interface ApiBill extends BillRef {
+  name: string;
+  currency: string;
+  accountId: string | null;
+  accountName: string | null;
+  categoryId: string | null;
+  category: { name: string; icon: string | null; color: string } | null;
+  frequency: string;
+  createdAt: string;
+  amount: number;
+  status: "unpaid" | "paid" | "skipped";
+  paidOn: string | null;
+  transactionId: string | null;
+}
+
+export interface ApiBillMonth {
+  month: string;
+  today: string;
+  items: ApiBill[];
+  /** One row per currency; skipped bills are not counted. */
+  summary: Array<{
+    currency: string;
+    total: number;
+    paid: number;
+    remaining: number;
+    count: number;
+    paidCount: number;
+  }>;
+  /** Bills from before this month that are still open. */
+  earlier: { count: number; month: string } | null;
+  creditCards: Array<{
+    accountId: string;
+    name: string;
+    currency: string;
+    amount: number;
+    dueDate: string | null;
+  }>;
+}
+
+export const billsApi = {
+  month: (month: string) => request<ApiBillMonth>(`/bills?month=${month}`),
+  pay: (
+    data: BillRef & {
+      amount?: number;
+      paidOn?: string;
+      accountId?: string;
+      categoryId?: string;
+      /** False when the payment was recorded as an expense already. */
+      record?: boolean;
+    },
+  ) => request<unknown>("/bills/pay", { method: "POST", body: JSON.stringify(data) }),
+  skip: (ref: BillRef) =>
+    request<unknown>("/bills/skip", { method: "POST", body: JSON.stringify(ref) }),
+  undo: (ref: BillRef) =>
+    request<void>("/bills/undo", { method: "POST", body: JSON.stringify(ref) }),
 };
 
 export interface ApiNetWorthItem {

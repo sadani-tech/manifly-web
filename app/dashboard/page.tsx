@@ -6,6 +6,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronRight, HeartPulse } from "lucide-re
 import { BalanceHero } from "@/components/dashboard/BalanceHero";
 import { BudgetOverviewWidget } from "@/components/dashboard/BudgetOverviewWidget";
 import { CategoryPieChart } from "@/components/dashboard/CategoryPieChart";
+import { DueBillsCard } from "@/components/dashboard/DueBillsCard";
 import { DueRecurringCard } from "@/components/dashboard/DueRecurringCard";
 import { RecentTransactions } from "@/components/dashboard/RecentTransactions";
 import { SectionCard } from "@/components/dashboard/SectionCard";
@@ -96,6 +97,7 @@ export default function DashboardPage() {
 
       <QuickEntryCard />
       <DueRecurringCard />
+      <DueBillsCard />
 
       <div className="grid gap-5 sm:gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3">

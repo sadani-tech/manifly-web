@@ -10,9 +10,9 @@ import { Modal } from "@/components/shared/Modal";
 import { ProgressBar } from "@/components/shared/ProgressBar";
 import { Button } from "@/components/ui/button";
 import { Menu, type MenuItem } from "@/components/ui/menu";
+import { useMoney } from "@/hooks/useMoney";
 import { goalsApi, type ApiAccount, type ApiGoal } from "@/lib/api";
 import { formatDay, relativeDay } from "@/lib/listing";
-import { pocketMoney } from "@/lib/pockets";
 import { cn } from "@/lib/utils";
 import { showToast } from "@/store/toastStore";
 
@@ -48,6 +48,7 @@ interface GoalsSectionProps {
 }
 
 export function GoalsSection({ goals, pockets, activePocketId, onChanged }: GoalsSectionProps) {
+  const { money } = useMoney();
   const [filter, setFilter] = useState<Filter>("open");
   const [sort, setSort] = useState<Sort>("priority");
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -218,9 +219,9 @@ export function GoalsSection({ goals, pockets, activePocketId, onChanged }: Goal
               />
               <p className="mt-2 flex items-baseline justify-between gap-3 text-sm tabular-nums">
                 <span>
-                  <strong>{pocketMoney(goal.progress, goal.currency)}</strong>{" "}
+                  <strong>{money(goal.progress, goal.currency)}</strong>{" "}
                   <span className="text-xs text-muted-foreground">
-                    dari {pocketMoney(goal.targetAmount, goal.currency)}
+                    dari {money(goal.targetAmount, goal.currency)}
                   </span>
                 </span>
                 <strong>{Math.round(goal.percentage)}%</strong>
@@ -229,7 +230,7 @@ export function GoalsSection({ goals, pockets, activePocketId, onChanged }: Goal
                 <p className="mt-1 text-xs text-muted-foreground">
                   Sisihkan{" "}
                   <strong className="text-foreground">
-                    {pocketMoney(Math.ceil(Math.min(goal.neededMonthly, goal.remaining)), goal.currency)}
+                    {money(Math.ceil(Math.min(goal.neededMonthly, goal.remaining)), goal.currency)}
                   </strong>{" "}
                   per bulan supaya tercapai tepat waktu.
                 </p>

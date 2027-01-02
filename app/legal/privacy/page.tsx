@@ -34,7 +34,10 @@ export default function PrivacyPage() {
           </li>
           <li>
             Data finansial yang kamu masukkan, akun/pocket, kategori, budget,
-            bukti transaksi, dan hasil ekstraksi.
+            tagihan, bukti transaksi, dan hasil ekstraksi. Kalau kamu
+            mengisinya, ini termasuk 4 angka terakhir kartu atau rekening,
+            limit, dan tanggal jatuh tempo. Dua yang pertama hanya terlihat
+            olehmu, juga bila pocketnya kamu bagikan.
           </li>
           <li>
             Nomor WhatsApp, pesan dan media yang kamu kirim, status pengiriman,
