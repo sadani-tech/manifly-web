@@ -11,9 +11,9 @@ import { CurrencyInput } from "@/components/ui/currency-input";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useMoney } from "@/hooks/useMoney";
 import { forecastApi, type ApiAccount, type ApiForecast } from "@/lib/api";
 import { formatDay } from "@/lib/listing";
-import { pocketMoney } from "@/lib/pockets";
 import { cn, parseCurrencyInput } from "@/lib/utils";
 
 const HORIZONS = [
@@ -41,6 +41,7 @@ interface ForecastCardProps {
 }
 
 export function ForecastCard({ pockets, defaultPocketId, revision }: ForecastCardProps) {
+  const { money } = useMoney();
   const [horizon, setHorizon] = useState<(typeof HORIZONS)[number]["value"]>("30");
   const [pocketId, setPocketId] = useState(defaultPocketId ?? "");
   const [scenarioId, setScenarioId] = useState<string | null>(null);
@@ -169,7 +170,7 @@ export function ForecastCard({ pockets, defaultPocketId, revision }: ForecastCar
             <p className="text-xs text-muted-foreground">
               Sekitar {formatDay(lastDay, { day: "numeric", month: "long" })}
               <strong className="block text-2xl font-black leading-tight tabular-nums text-foreground sm:text-3xl">
-                {pocketMoney(forecast.endingBalance, forecast.currency)}
+                {money(forecast.endingBalance, forecast.currency)}
               </strong>
             </p>
             <p className="text-xs text-muted-foreground sm:text-right">
@@ -180,7 +181,7 @@ export function ForecastCard({ pockets, defaultPocketId, revision }: ForecastCar
                   forecast.negativeRisk ? "text-destructive" : "text-foreground",
                 )}
               >
-                {pocketMoney(lowest.balance, forecast.currency)}
+                {money(lowest.balance, forecast.currency)}
               </strong>
             </p>
           </div>

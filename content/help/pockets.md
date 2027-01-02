@@ -2,29 +2,39 @@
 slug: pockets
 title: Pocket dan Saldo
 category: Pocket & Transfer
-route: /settings/accounts
+route: /pockets
 intents: pocket.list,balance.get
-keywords: pocket dan saldo, manifly, panduan
+keywords: pocket dan saldo, kartu, rekening, dompet, limit, jatuh tempo, sembunyikan nominal, manifly, panduan
 ---
 # Pocket dan Saldo
 
 ## Apa ini
-Pocket memisahkan uang tunai, rekening, e-wallet, kartu kredit, atau uang bersama.
+Pocket memisahkan uang tunai, rekening, e-wallet, kartu kredit, atau uang bersama. Setiap pocket tampil sebagai kartu, dengan kekayaan bersihmu di atasnya.
 
 ## Kapan dipakai
-Gunakan saat kamu ingin menyelesaikan pekerjaan ini dengan cepat dan tetap memahami dampaknya pada catatan keuanganmu.
+Gunakan saat ingin tahu uangmu ada di mana, memindahkannya, atau memeriksa sisa limit kartu kredit.
 
 ## Cara pakai di web
-Buka [halaman fitur](/settings/accounts), ikuti petunjuk pada layar, lalu periksa kembali sebelum menyimpan perubahan.
+Buka [Pocket](/pockets).
+
+- **Melihat rincian:** ketuk kartu di tumpukan, atau pilih Penuh untuk membuka semuanya.
+- **Mengganti pocket aktif:** pilih Aktifkan di kartunya. Catatan baru masuk ke pocket aktif.
+- **Kartu kredit:** isi limit dan tanggal jatuh tempo lewat titik tiga, lalu Ubah detail. Sisa limit dan jatuh temponya langsung terlihat.
+- **Membedakan kartu:** lewat Ubah detail, pilih warna Manifly atau warnamu sendiri, lalu isi 4 angka terakhir. Jangan isi nomor lengkap.
+- **Menyembunyikan nominal:** ketuk ikon mata di bagian atas. Semua nominal di aplikasi berubah jadi titik sampai kamu mengetuknya lagi.
 
 ## Cara pakai di WhatsApp
-Contoh perintah selalu mengikuti daftar perintah aktif. Buka Pengaturan → WhatsApp → Perintah untuk menyalin contoh yang sesuai.
+Kirim `saldo` untuk saldo pocket aktif, atau `pocket` untuk daftar semuanya.
 
 ## Batas paket
-Ketersediaan dan kuota mengikuti paketmu. Cek Pengaturan → Membership atau kirim `kuota` di WhatsApp.
+Jumlah pocket mengikuti paketmu. Cek Pengaturan → Membership atau kirim `kuota` di WhatsApp.
 
 ## Pertanyaan umum
-Jika hasil belum sesuai, pastikan pocket aktif dan periode yang dipilih sudah benar. Untuk aksi sensitif, Manifly akan meminta konfirmasi.
+**Apakah orang yang kuajak berbagi bisa melihat detail kartuku?** Tidak. Empat angka terakhir dan limit hanya terlihat olehmu.
+
+**Kenapa ada tanda ±?** Sebagian uangmu dalam mata uang lain, jadi totalnya dihitung memakai kurs terakhir.
+
+**Saldonya tidak cocok?** Pilih titik tiga, lalu Koreksi saldo.
 
 ## Artikel terkait
-Lihat juga [Mulai dengan Manifly](/help/mulai), [WhatsApp](/help/whatsapp), dan [Bantuan dan masukan](/help/help-feedback).
+Lihat juga [Transfer antar Pocket](/help/transfer), [Tagihan](/help/bills), dan [WhatsApp](/help/whatsapp).

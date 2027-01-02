@@ -6,6 +6,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Segmented, TYPE_OPTIONS } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { CardColorField } from "@/components/shared/CardColorField";
 import { Field } from "@/components/shared/Field";
 import { FormActions } from "@/components/shared/FormActions";
 import { Modal } from "@/components/shared/Modal";
@@ -52,6 +53,7 @@ function RecurringForm({ editing, onClose }: Omit<Props, "open">) {
   const [startDate, setStartDate] = useState(editing?.startDate.slice(0, 10) ?? todayISO());
   const [endDate, setEndDate] = useState(editing?.endDate?.slice(0, 10) ?? "");
   const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [color, setColor] = useState(editing?.color ?? null);
   const [errors, setErrors] = useState<{
     amount?: string;
     category?: string;
@@ -90,6 +92,7 @@ function RecurringForm({ editing, onClose }: Omit<Props, "open">) {
       endDate: endDate || null,
       notes: notes.trim() || null,
       accountId,
+      color,
     };
     setSaving(true);
     try {
@@ -177,6 +180,10 @@ function RecurringForm({ editing, onClose }: Omit<Props, "open">) {
           />
         </Field>
       </div>
+      {/* Only bills are drawn as cards; income and daily spending are not. */}
+      {type === "expense" && frequency !== "daily" ? (
+        <CardColorField value={color} onChange={setColor} />
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Masuk ke Pocket <strong>{account?.name ?? "aktif"}</strong>. Kalau sudah waktunya, tombol
         Catat muncul di Beranda.

@@ -30,6 +30,9 @@ interface DatePickerProps {
   required?: boolean;
   disabled?: boolean;
   className?: string;
+  buttonClassName?: string;
+  /** Say a date in words, such as "Hari ini"; the default is dd/MM/yyyy. */
+  formatValue?: (value: string) => string;
   "aria-label"?: string;
 }
 
@@ -57,6 +60,8 @@ export function DatePicker({
   required = false,
   disabled = false,
   className,
+  buttonClassName,
+  formatValue,
   "aria-label": ariaLabel,
 }: DatePickerProps) {
   const buttonRef = React.useRef<HTMLButtonElement>(null);
@@ -284,11 +289,14 @@ export function DatePicker({
           "focus-visible:border-primary/60 focus-visible:bg-card focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10",
           "disabled:cursor-not-allowed disabled:opacity-50",
           open && "border-primary/60 bg-card ring-4 ring-primary/10",
+          buttonClassName,
         )}
       >
         <span className={cn("min-w-0 flex-1", !selectedDate && "text-muted-foreground")}>
           {selectedDate
-            ? format(selectedDate, "dd/MM/yyyy")
+            ? formatValue
+              ? formatValue(value)
+              : format(selectedDate, "dd/MM/yyyy")
             : placeholder}
         </span>
         <CalendarDays

@@ -5,7 +5,7 @@ import { ArrowRight, BookOpen, MessageCircleMore } from "lucide-react";
 import { Modal } from "@/components/shared/Modal";
 
 const routeHelp: Array<[string, string, string]> = [
-  ["/transactions", "transactions", "Mencatat Transaksi"], ["/budget", "budget", "Budget"], ["/recurring", "recurring", "Transaksi rutin"], ["/debts", "debts", "Utang Piutang"], ["/import", "scan-struk", "Scan Struk"], ["/categories", "categories", "Kategori"], ["/pockets", "mulai", "Pocket"], ["/settings/whatsapp", "whatsapp", "WhatsApp"], ["/settings/membership", "membership", "Membership"], ["/financial", "financial", "Keuangan"], ["/dashboard", "dashboard", "Beranda"],
+  ["/transactions", "transactions", "Mencatat Transaksi"], ["/budget", "budget", "Budget"], ["/bills", "bills", "Tagihan"], ["/recurring", "recurring", "Transaksi rutin"], ["/debts", "debts", "Utang Piutang"], ["/import", "scan-struk", "Scan Struk"], ["/categories", "categories", "Kategori"], ["/pockets", "mulai", "Pocket"], ["/settings/whatsapp", "whatsapp", "WhatsApp"], ["/settings/membership", "membership", "Membership"], ["/financial", "financial", "Keuangan"], ["/dashboard", "dashboard", "Beranda"],
   ["/smart-rules", "financial", "Aturan otomatis"], ["/plan", "financial", "Rencana"], ["/net-worth", "financial", "Kekayaan bersih"], ["/analytics", "financial", "Analitik"], ["/financial-health", "financial", "Kesehatan finansial"],
 ];
 

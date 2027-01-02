@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Ban, Pause, Pencil, Play, Plus, SearchCheck } from "lucide-react";
 import {
   SUBSCRIPTION_FREQUENCIES,
@@ -12,6 +13,7 @@ import { ListCard, ListRow } from "@/components/shared/ListRow";
 import { Modal } from "@/components/shared/Modal";
 import { Button } from "@/components/ui/button";
 import { Menu, type MenuItem } from "@/components/ui/menu";
+import { useMoney } from "@/hooks/useMoney";
 import {
   trackedSubscriptionsApi,
   type ApiAccount,
@@ -19,7 +21,6 @@ import {
   type SubscriptionCandidate,
 } from "@/lib/api";
 import { relativeDay } from "@/lib/listing";
-import { pocketMoney } from "@/lib/pockets";
 import type { Category } from "@/lib/types";
 import { showToast } from "@/store/toastStore";
 
@@ -38,11 +39,13 @@ const SORTS: ReadonlyArray<{ value: Sort; label: string }> = [
   { value: "name", label: "Nama A–Z" },
 ];
 
+const nextCharge = (item: ApiTrackedSubscription) => item.upcomingAt ?? item.nextChargeAt;
+
 const COMPARE: Record<
   Sort,
   (a: ApiTrackedSubscription, b: ApiTrackedSubscription) => number
 > = {
-  next: (a, b) => a.nextChargeAt.localeCompare(b.nextChargeAt),
+  next: (a, b) => nextCharge(a).localeCompare(nextCharge(b)),
   cost: (a, b) => (b.monthlyCost ?? 0) - (a.monthlyCost ?? 0),
   name: (a, b) => a.merchant.localeCompare(b.merchant, "id"),
 };
@@ -62,6 +65,7 @@ export function SubscriptionsSection({
   activePocketId,
   onChanged,
 }: SubscriptionsSectionProps) {
+  const { money } = useMoney();
   const [filter, setFilter] = useState<Filter>("active");
   const [sort, setSort] = useState<Sort>("next");
   const [form, setForm] = useState<{ initial?: ApiTrackedSubscription } | null>(null);
@@ -183,7 +187,7 @@ export function SubscriptionsSection({
           <h3 className="text-lg font-bold tracking-[-0.015em]">Langganan</h3>
           {totals.length > 0 ? (
             <p className="text-xs tabular-nums text-muted-foreground">
-              {totals.map(([currency, total]) => pocketMoney(total, currency)).join(" + ")} per
+              {totals.map(([currency, total]) => money(total, currency)).join(" + ")} per
               bulan
             </p>
           ) : null}
@@ -220,11 +224,11 @@ export function SubscriptionsSection({
               title={item.merchant}
               details={[
                 SUBSCRIPTION_FREQUENCIES[item.frequency],
-                item.status === "active" ? relativeDay(item.nextChargeAt).toLowerCase() : null,
+                item.status === "active" ? relativeDay(nextCharge(item)).toLowerCase() : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              value={pocketMoney(item.amount, item.currency)}
+              value={money(item.amount, item.currency)}
               muted={item.status !== "active"}
               actions={<Menu label={`Aksi untuk ${item.merchant}`} items={menuFor(item)} />}
             />
@@ -246,7 +250,7 @@ export function SubscriptionsSection({
               <ListRow
                 key={candidate.merchant}
                 title={candidate.merchant}
-                details={`${candidate.occurrences}× tercatat · ${pocketMoney(candidate.amount, candidate.currency)}${candidate.possiblePriceIncrease ? " · mungkin naik harga" : ""}`}
+                details={`${candidate.occurrences}× tercatat · ${money(candidate.amount, candidate.currency)}${candidate.possiblePriceIncrease ? " · mungkin naik harga" : ""}`}
                 actions={
                   <Button size="sm" variant="outline" onClick={() => void accept(candidate)}>
                     <Plus className="h-4 w-4" /> Tambah
@@ -264,7 +268,11 @@ export function SubscriptionsSection({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
-          Untuk pengingat dan perkiraan saldo. Kalau ingin tercatat otomatis, pakai Transaksi rutin.
+          Tandai lunas di{" "}
+          <Link href="/bills" className="font-semibold text-foreground underline underline-offset-4">
+            Tagihan
+          </Link>
+          . Kalau ingin tercatat otomatis, pakai Transaksi rutin.
         </p>
         <Button variant="ghost" size="sm" onClick={() => void detect()} disabled={detecting}>
           <SearchCheck className="h-4 w-4" /> {detecting ? "Mencari…" : "Cari dari riwayat"}

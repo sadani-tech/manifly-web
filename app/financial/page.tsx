@@ -5,9 +5,9 @@ import { LinkList } from "@/components/shared/LinkList";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
+import { useMoney } from "@/hooks/useMoney";
 import { experienceApi, netWorthApi, type ApiNetWorth, type FinancialSummary } from "@/lib/api";
 import { FINANCIAL_ITEMS } from "@/lib/constants";
-import { pocketMoney } from "@/lib/pockets";
 
 const DESCRIPTIONS: Record<(typeof FINANCIAL_ITEMS)[number]["href"], string> = {
   "/analytics": "Ke mana uangmu pergi",
@@ -18,6 +18,7 @@ const DESCRIPTIONS: Record<(typeof FINANCIAL_ITEMS)[number]["href"], string> = {
 };
 
 export default function FinancialPage() {
+  const { money } = useMoney();
   const { fmt } = useCurrency();
   const ledgerCurrency = useLedgerCurrency();
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
@@ -36,7 +37,7 @@ export default function FinancialPage() {
 
   const status = (href: (typeof FINANCIAL_ITEMS)[number]["href"]) => {
     if (href === "/net-worth")
-      return netWorth ? pocketMoney(netWorth.netWorth, netWorth.currency) : undefined;
+      return netWorth ? money(netWorth.netWorth, netWorth.currency) : undefined;
     if (!summary) return undefined;
     switch (href) {
       case "/analytics":

@@ -6,8 +6,8 @@ import { FormActions } from "@/components/shared/FormActions";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { useMoney } from "@/hooks/useMoney";
 import { goalsApi, type ApiAccount, type ApiGoal } from "@/lib/api";
-import { pocketBalance, pocketMoney } from "@/lib/pockets";
 import { parseCurrencyInput, todayISO } from "@/lib/utils";
 
 interface SavingFormProps {
@@ -27,6 +27,7 @@ export function SavingForm({
   onDone,
   onCancel,
 }: SavingFormProps) {
+  const { money, balance } = useMoney();
   const [kind, setKind] = useState<"add" | "subtract">("add");
   const [amount, setAmount] = useState("");
   const [sourceId, setSourceId] = useState(
@@ -44,7 +45,7 @@ export function SavingForm({
     event.preventDefault();
     if (value <= 0) return setError("Isi nominal lebih dari 0.");
     if (kind === "subtract" && value > goal.progress)
-      return setError(`Yang terkumpul baru ${pocketMoney(goal.progress, goal.currency)}.`);
+      return setError(`Yang terkumpul baru ${money(goal.progress, goal.currency)}.`);
     setSaving(true);
     try {
       await goalsApi.contribute(goal.id, {
@@ -54,7 +55,7 @@ export function SavingForm({
         idempotencyKey,
         ...(inPocket ? { sourceAccountId: sourceId } : {}),
       });
-      const shown = pocketMoney(value, goal.currency);
+      const shown = money(value, goal.currency);
       await onDone(
         kind === "add"
           ? `${shown} ditambahkan ke ${goal.name}`
@@ -88,7 +89,7 @@ export function SavingForm({
             onValueChange={setSourceId}
             options={sources.map((pocket) => ({
               value: pocket.id,
-              label: `${pocket.name} · ${pocketBalance(pocket)}`,
+              label: `${pocket.name} · ${balance(pocket)}`,
             }))}
           />
         </Field>
@@ -110,7 +111,7 @@ export function SavingForm({
         label={`Nominal (${goal.currency})`}
         htmlFor="saving-amount"
         error={error}
-        hint={`Terkumpul ${pocketMoney(goal.progress, goal.currency)}, kurang ${pocketMoney(goal.remaining, goal.currency)}.`}
+        hint={`Terkumpul ${money(goal.progress, goal.currency)}, kurang ${money(goal.remaining, goal.currency)}.`}
       >
         <CurrencyInput
           id="saving-amount"
@@ -129,7 +130,7 @@ export function SavingForm({
           onClick={() => setAmount(String(Math.ceil(suggestion)))}
           className="focus-ring min-h-10 rounded-full border border-border px-3.5 text-sm font-semibold hover:bg-accent"
         >
-          Sesuai rencana: {pocketMoney(Math.ceil(suggestion), goal.currency)}
+          Sesuai rencana: {money(Math.ceil(suggestion), goal.currency)}
         </button>
       ) : null}
       <FormActions onCancel={onCancel} submitting={saving} />

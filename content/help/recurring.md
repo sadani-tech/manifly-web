@@ -27,4 +27,4 @@ Ketersediaan dan kuota mengikuti paketmu. Cek Pengaturan → Membership atau kir
 Jika hasil belum sesuai, pastikan pocket aktif dan periode yang dipilih sudah benar. Untuk aksi sensitif, Manifly akan meminta konfirmasi.
 
 ## Artikel terkait
-Lihat juga [Mulai dengan Manifly](/help/mulai), [WhatsApp](/help/whatsapp), dan [Bantuan dan masukan](/help/help-feedback).
+Lihat juga [Tagihan](/help/bills), [Mulai dengan Manifly](/help/mulai), [WhatsApp](/help/whatsapp), dan [Bantuan dan masukan](/help/help-feedback).

@@ -103,7 +103,7 @@ export function Menu({
           role="menu"
           aria-label={label}
           className={cn(
-            "absolute right-0 min-w-44 rounded-xl border border-border bg-card p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.22)]",
+            "absolute right-0 min-w-44 rounded-xl border border-border bg-card p-1.5 text-foreground shadow-[0_18px_50px_rgba(0,0,0,.22)]",
             above ? "bottom-[calc(100%+0.4rem)]" : "top-[calc(100%+0.4rem)]",
           )}
         >

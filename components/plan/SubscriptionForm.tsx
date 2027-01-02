@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CardColorField } from "@/components/shared/CardColorField";
 import { Field } from "@/components/shared/Field";
 import { FormActions } from "@/components/shared/FormActions";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -35,6 +36,8 @@ interface SubscriptionFormProps {
   pockets: ApiAccount[];
   categories: Category[];
   defaultPocketId?: string;
+  /** What the person calls it on this page. */
+  noun?: "langganan" | "tagihan";
   onDone: (message: string) => Promise<void>;
   onCancel: () => void;
 }
@@ -44,6 +47,7 @@ export function SubscriptionForm({
   pockets,
   categories,
   defaultPocketId,
+  noun = "langganan",
   onDone,
   onCancel,
 }: SubscriptionFormProps) {
@@ -60,6 +64,7 @@ export function SubscriptionForm({
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [reminder, setReminder] = useState(initial?.reminderEnabled ?? true);
   const [leadDays, setLeadDays] = useState(String(initial?.reminderLeadDays ?? 3));
+  const [color, setColor] = useState(initial?.color ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -67,9 +72,9 @@ export function SubscriptionForm({
     event.preventDefault();
     const value = parseCurrencyInput(amount);
     const next: Record<string, string> = {
-      ...(merchant.trim() ? {} : { merchant: "Isi nama langganan." }),
+      ...(merchant.trim() ? {} : { merchant: `Isi nama ${noun}.` }),
       ...(value > 0 ? {} : { amount: "Isi nominal lebih dari 0." }),
-      ...(nextChargeAt ? {} : { date: "Pilih tanggal tagihan berikutnya." }),
+      ...(nextChargeAt ? {} : { date: "Pilih tanggal jatuh tempo." }),
       ...(pocketId ? {} : { pocket: "Pilih pocket pembayarnya." }),
     };
     setErrors(next);
@@ -86,6 +91,7 @@ export function SubscriptionForm({
       categoryId: categoryId || null,
       reminderEnabled: reminder,
       reminderLeadDays: Number(leadDays),
+      color,
     };
     try {
       if (initial) await trackedSubscriptionsApi.update(initial.id, data);
@@ -93,7 +99,7 @@ export function SubscriptionForm({
       await onDone(initial ? "Perubahan tersimpan" : `${data.merchant} ditambahkan`);
     } catch (error) {
       setErrors({
-        form: error instanceof Error ? error.message : "Langganan gagal disimpan.",
+        form: error instanceof Error ? error.message : "Gagal disimpan. Coba lagi.",
       });
       setSaving(false);
     }
@@ -101,18 +107,18 @@ export function SubscriptionForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-      <Field label="Nama langganan" htmlFor="sub-merchant" error={errors.merchant}>
+      <Field label={`Nama ${noun}`} htmlFor="sub-merchant" error={errors.merchant}>
         <Input
           id="sub-merchant"
           value={merchant}
           onChange={(event) => setMerchant(event.target.value)}
-          placeholder="Mis. Spotify"
+          placeholder={noun === "tagihan" ? "Mis. Listrik, internet, Netflix" : "Mis. Spotify"}
           maxLength={120}
           aria-invalid={!!errors.merchant}
         />
       </Field>
       <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
-        <Field label="Biaya" htmlFor="sub-amount" error={errors.amount}>
+        <Field label="Nominal" htmlFor="sub-amount" error={errors.amount}>
           <CurrencyInput
             id="sub-amount"
             value={amount}
@@ -131,7 +137,7 @@ export function SubscriptionForm({
             }))}
           />
         </Field>
-        <Field label="Tagihan berikutnya" htmlFor="sub-date" error={errors.date}>
+        <Field label="Jatuh tempo berikutnya" htmlFor="sub-date" error={errors.date}>
           <DatePicker
             id="sub-date"
             value={nextChargeAt}
@@ -160,6 +166,7 @@ export function SubscriptionForm({
           ]}
         />
       </Field>
+      <CardColorField value={color} onChange={setColor} />
       <div className="space-y-3">
         <SwitchField
           label="Ingatkan sebelum ditagih"

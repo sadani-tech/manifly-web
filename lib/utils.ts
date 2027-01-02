@@ -29,6 +29,10 @@ export function formatCurrency(
   return opts?.approx ? `≈ ${formatted}` : formatted;
 }
 
+/** Stands in for an amount while amounts are hidden; same width for all. */
+export const maskedMoney = (currency: CurrencyConfig = CURRENCIES.IDR) =>
+  `${currency.symbol} ••••••`;
+
 /**
  * Format a numeric value (string or number) with locale-aware thousand
  * separators, suitable for live display inside an <input>. The decimal part
