@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CardColorField } from "@/components/shared/CardColorField";
 import { Field } from "@/components/shared/Field";
 import { FormActions } from "@/components/shared/FormActions";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -63,6 +64,7 @@ export function SubscriptionForm({
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [reminder, setReminder] = useState(initial?.reminderEnabled ?? true);
   const [leadDays, setLeadDays] = useState(String(initial?.reminderLeadDays ?? 3));
+  const [color, setColor] = useState(initial?.color ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -89,6 +91,7 @@ export function SubscriptionForm({
       categoryId: categoryId || null,
       reminderEnabled: reminder,
       reminderLeadDays: Number(leadDays),
+      color,
     };
     try {
       if (initial) await trackedSubscriptionsApi.update(initial.id, data);
@@ -163,6 +166,7 @@ export function SubscriptionForm({
           ]}
         />
       </Field>
+      <CardColorField value={color} onChange={setColor} />
       <div className="space-y-3">
         <SwitchField
           label="Ingatkan sebelum ditagih"

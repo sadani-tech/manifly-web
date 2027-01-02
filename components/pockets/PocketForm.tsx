@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Check } from "lucide-react";
+import { CardColorField } from "@/components/shared/CardColorField";
 import { Field } from "@/components/shared/Field";
 import { FormActions } from "@/components/shared/FormActions";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { AccountType, ApiAccount } from "@/lib/api";
-import { CARD_COLORS } from "@/lib/cardColors";
 import { POCKET_CURRENCY_OPTIONS, POCKET_TYPE_OPTIONS } from "@/lib/pockets";
 import { parseCurrencyInput } from "@/lib/utils";
 
@@ -17,8 +16,8 @@ export interface PocketFormValues {
   type: AccountType;
   currency: string;
   openingBalance: number;
-  /** Left out while the person has not picked one. */
-  color?: string;
+  /** Null lets the app pick one. */
+  color: string | null;
   lastFour: string | null;
   creditLimit: number | null;
   dueDay: number | null;
@@ -26,8 +25,6 @@ export interface PocketFormValues {
 
 interface PocketFormProps {
   initial?: ApiAccount;
-  /** The color the card has on screen now. */
-  currentColor?: string;
   onSubmit: (values: PocketFormValues) => Promise<void>;
   onCancel: () => void;
 }
@@ -40,12 +37,12 @@ const DUE_DAYS = [
   })),
 ];
 
-export function PocketForm({ initial, currentColor, onSubmit, onCancel }: PocketFormProps) {
+export function PocketForm({ initial, onSubmit, onCancel }: PocketFormProps) {
   const [name, setName] = useState(initial?.name ?? "");
   const [type, setType] = useState<AccountType>(initial?.type ?? "bank");
   const [currency, setCurrency] = useState(initial?.currency ?? "IDR");
   const [openingBalance, setOpeningBalance] = useState("");
-  const [color, setColor] = useState<string>();
+  const [color, setColor] = useState(initial?.color ?? null);
   const [lastFour, setLastFour] = useState(initial?.lastFour ?? "");
   const [creditLimit, setCreditLimit] = useState(
     initial?.creditLimit ? String(initial.creditLimit) : "",
@@ -56,7 +53,6 @@ export function PocketForm({ initial, currentColor, onSubmit, onCancel }: Pocket
 
   const isCreditCard = type === "credit_card";
   const hasNumber = isCreditCard || type === "bank";
-  const selectedColor = color ?? currentColor;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -77,7 +73,7 @@ export function PocketForm({ initial, currentColor, onSubmit, onCancel }: Pocket
         currency,
         // A card starts with a bill, which is money owed.
         openingBalance: isCreditCard && opening ? -opening : opening,
-        ...(color ? { color } : {}),
+        color,
         lastFour: hasNumber ? lastFour || null : null,
         creditLimit: isCreditCard ? parseCurrencyInput(creditLimit) || null : null,
         dueDay: isCreditCard && dueDay ? Number(dueDay) : null,
@@ -165,27 +161,7 @@ export function PocketForm({ initial, currentColor, onSubmit, onCancel }: Pocket
           />
         </Field>
       ) : null}
-      <fieldset>
-        <legend className="mb-2 text-sm font-medium">
-          Warna kartu <span className="font-normal text-muted-foreground">(opsional)</span>
-        </legend>
-        <div className="flex flex-wrap gap-2.5">
-          {CARD_COLORS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              aria-label={item.label}
-              title={item.label}
-              aria-pressed={selectedColor === item.value}
-              onClick={() => setColor(item.value)}
-              style={{ backgroundColor: item.value, color: item.ink }}
-              className="focus-ring flex h-11 w-11 items-center justify-center rounded-xl border border-black/20 dark:border-white/25"
-            >
-              {selectedColor === item.value ? <Check className="h-5 w-5" /> : null}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+      <CardColorField value={color} onChange={setColor} />
       {initial ? (
         <p className="text-xs text-muted-foreground">
           Saldo tidak berubah dari sini. Pakai “Koreksi saldo” kalau angkanya tidak cocok.

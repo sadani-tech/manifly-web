@@ -20,7 +20,7 @@ Buka [Pocket](/pockets).
 - **Melihat rincian:** ketuk kartu di tumpukan, atau pilih Penuh untuk membuka semuanya.
 - **Mengganti pocket aktif:** pilih Aktifkan di kartunya. Catatan baru masuk ke pocket aktif.
 - **Kartu kredit:** isi limit dan tanggal jatuh tempo lewat titik tiga, lalu Ubah detail. Sisa limit dan jatuh temponya langsung terlihat.
-- **Membedakan kartu:** pilih warna dan isi 4 angka terakhir. Jangan isi nomor lengkap.
+- **Membedakan kartu:** lewat Ubah detail, pilih warna Manifly atau warnamu sendiri, lalu isi 4 angka terakhir. Jangan isi nomor lengkap.
 - **Menyembunyikan nominal:** ketuk ikon mata di bagian atas. Semua nominal di aplikasi berubah jadi titik sampai kamu mengetuknya lagi.
 
 ## Cara pakai di WhatsApp

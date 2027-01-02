@@ -937,6 +937,8 @@ export interface ApiRecurring {
   nextRunDate: string;
   isActive: boolean;
   notes: string | null;
+  /** Card color on the bills page; null is automatic. */
+  color?: string | null;
   accountId: string;
   createdAt: string;
   updatedAt: string;
@@ -1016,7 +1018,7 @@ export const accountsApi = {
     type: AccountType;
     currency: string;
     openingBalance: number;
-    color?: string;
+    color?: string | null;
     icon?: string;
     lastFour?: string | null;
     creditLimit?: number | null;
@@ -1415,6 +1417,7 @@ export interface ApiTrackedSubscription {
   nextChargeAt: string;
   /** First charge from today on that is not paid or skipped yet. */
   upcomingAt?: string;
+  color?: string | null;
   accountId: string;
   categoryId: string | null;
   status: "active" | "paused" | "cancelled";
@@ -1465,6 +1468,8 @@ export interface ApiBill extends BillRef {
   categoryId: string | null;
   category: { name: string; icon: string | null; color: string } | null;
   frequency: string;
+  /** The chosen card color; null is automatic. */
+  color: string | null;
   createdAt: string;
   amount: number;
   status: "unpaid" | "paid" | "skipped";

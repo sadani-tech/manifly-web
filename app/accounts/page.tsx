@@ -463,7 +463,6 @@ export default function PocketsPage() {
         {dialog?.kind === "edit" ? (
           <PocketForm
             initial={dialog.pocket}
-            currentColor={colors.get(dialog.pocket.id)?.value}
             onSubmit={async (values) => {
               await accountsApi.update(dialog.pocket.id, detailsOf(values));
               await finish("Perubahan tersimpan");

@@ -24,7 +24,7 @@ export function billColors(bills: ApiBill[]): (bill: ApiBill) => CardColor {
     (a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name, "id"),
   );
   const colors = assignColors(
-    byDate.map((bill) => ({ id: bill.sourceId })),
+    byDate.map((bill) => ({ id: bill.sourceId, color: bill.color })),
     BRIGHT_COLORS,
   );
   return (bill) =>

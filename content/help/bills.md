@@ -22,6 +22,7 @@ Buka [Tagihan](/bills).
 - **Sudah telanjur dicatat:** matikan Catat sebagai pengeluaran, supaya hanya ditandai lunas.
 - **Tidak dibayar kali ini:** pilih Lewati. Tagihan itu tidak ikut dijumlahkan.
 - **Salah tandai:** ketuk kartunya, lalu pilih Jadikan belum lunas. Catatan pengeluarannya ikut dihapus.
+- **Warna kartu:** ketuk kartunya, pilih Ubah tagihan, lalu pilih warna Manifly atau warnamu sendiri. Tagihan yang sudah lunas selalu hitam.
 - **Tampilan:** pindah antara tumpukan kartu dan kalender lewat tombol di atas daftar.
 
 ## Cara pakai di WhatsApp
