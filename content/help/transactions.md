@@ -3,7 +3,7 @@ slug: transactions
 title: Mencatat Transaksi
 category: Mencatat Transaksi
 route: /transactions
-intents: tx.create,tx.list,tx.edit,tx.delete
+intents: tx.create,tx.search,tx.list,tx.edit,tx.delete
 keywords: mencatat transaksi, manifly, panduan
 ---
 # Mencatat Transaksi

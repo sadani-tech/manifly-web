@@ -157,6 +157,7 @@ export const whatsappV2Api = {
         title: string;
         help: string;
         examples: string[];
+        keywords?: string[];
         kind: string;
         confirmation: boolean;
         webPath?: string;

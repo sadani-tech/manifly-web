@@ -55,14 +55,19 @@ export function HelpArticleView({ article }: { article: HelpArticle }) {
       <PageHeader title={article.title} kicker={article.category} />
       <div className="mf-card rounded-2xl border border-border bg-card p-4 sm:p-6">
         <div className="prose-help [&>:first-child]:mt-0">
-          {article.body.split(/\r?\n/).map((line, index) => {
-            if (!line || line.startsWith("# ")) return null;
-            return line.startsWith("## ") ? (
-              <h3 key={index}>{line.slice(3)}</h3>
+          {toBlocks(article.body).map((block, index) =>
+            Array.isArray(block) ? (
+              <ul key={index}>
+                {block.map((item) => (
+                  <li key={item}>{renderInline(item)}</li>
+                ))}
+              </ul>
+            ) : block.startsWith("## ") ? (
+              <h3 key={index}>{block.slice(3)}</h3>
             ) : (
-              <p key={index}>{renderInline(line)}</p>
-            );
-          })}
+              <p key={index}>{renderInline(block)}</p>
+            ),
+          )}
         </div>
         {examples.length > 0 ? (
           <section aria-label="Contoh di WhatsApp" className="mt-6 rounded-2xl bg-muted/60 p-4">
@@ -105,8 +110,23 @@ export function HelpArticleView({ article }: { article: HelpArticle }) {
   );
 }
 
+/** One entry per line; lines that start with "- " are collected into a list. */
+function toBlocks(body: string): Array<string | string[]> {
+  const blocks: Array<string | string[]> = [];
+  for (const line of body.split(/\r?\n/)) {
+    if (!line || line.startsWith("# ")) continue;
+    const last = blocks[blocks.length - 1];
+    if (!line.startsWith("- ")) blocks.push(line);
+    else if (Array.isArray(last)) last.push(line.slice(2));
+    else blocks.push([line.slice(2)]);
+  }
+  return blocks;
+}
+
 function renderInline(line: string) {
-  return line.split(/(`[^`]+`|\[[^\]]+\]\([^)]+\))/g).map((part, index) => {
+  return line.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g).map((part, index) => {
+    const bold = part.match(/^\*\*(.+)\*\*$/);
+    if (bold) return <strong key={index}>{bold[1]}</strong>;
     const code = part.match(/^`(.+)`$/);
     if (code) return <code key={index}>{code[1]}</code>;
     const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
