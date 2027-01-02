@@ -3,7 +3,7 @@ slug: recurring
 title: Transaksi rutin
 category: Budget & rutin
 route: /recurring
-intents: recurring.list,recurring.create,recurring.manage
+intents: template.save,template.use,template.undo,template.list,recurring.list,recurring.create,recurring.manage
 keywords: recurring, manifly, panduan
 ---
 # Transaksi rutin
@@ -13,6 +13,8 @@ Simpan gaji, tagihan, dan langganan sekali saja. Saat waktunya tiba, tombol Cata
 
 Di halaman yang sama, Transfer rutin membagi uang dari satu pocket ke beberapa pocket, misalnya gaji ke bulanan dan tabungan.
 
+Di WhatsApp, template rutin mencatat gaji, pembagian ke pocket, dan tagihan sekaligus dengan satu pesan. Kamu menyusunnya sekali, lalu memakainya tiap bulan.
+
 ## Kapan dipakai
 Gunakan saat kamu ingin menyelesaikan pekerjaan ini dengan cepat dan tetap memahami dampaknya pada catatan keuanganmu.
 
@@ -20,6 +22,16 @@ Gunakan saat kamu ingin menyelesaikan pekerjaan ini dengan cepat dan tetap memah
 Buka [halaman fitur](/recurring), ikuti petunjuk pada layar, lalu periksa kembali sebelum menyimpan perubahan.
 
 ## Cara pakai di WhatsApp
+Kirim `template baru gajian`, lalu tulis satu catatan per baris:
+
+- `+gaji 15jt ke BCA` menambah uang.
+- `bagi 3jt ke Bulanan` memindahkan uang ke pocket lain.
+- `listrik 300rb dari Bulanan` mengurangi uang.
+
+Tiap bulan, kirim `template gajian`. Kamu melihat dulu apa yang bertambah, dibagi, dan berkurang, beserta saldo setelahnya. Balas `ya` untuk mencatat semuanya, atau `template batal gajian` untuk menghapusnya lagi.
+
+Kalau nominalnya berubah bulan itu, kirim `template gajian listrik 350rb`. Pilih template atau transaksi rutin otomatis untuk catatan yang sama, jangan keduanya, supaya tidak tercatat dua kali.
+
 Contoh perintah selalu mengikuti daftar perintah aktif. Buka Pengaturan → WhatsApp → Perintah untuk menyalin contoh yang sesuai.
 
 ## Batas paket
