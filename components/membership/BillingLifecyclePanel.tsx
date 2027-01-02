@@ -1,7 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { SectionCard } from '@/components/dashboard/SectionCard';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { Field } from '@/components/shared/Field';
+import { FormActions } from '@/components/shared/FormActions';
+import { Modal } from '@/components/shared/Modal';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { billingApi } from '@/lib/api';
+import { showToast } from '@/store/toastStore';
 
 type SubscriptionResult = Awaited<ReturnType<typeof billingApi.subscription>>;
 
@@ -13,74 +21,136 @@ const date = (value: string | null) =>
       })
     : '—';
 
+/** Renewal, cancellation and refunds; only for people who pay. */
 export function BillingLifecyclePanel() {
   const [data, setData] = useState<SubscriptionResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [showRefund, setShowRefund] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
-  const load = () => billingApi.subscription().then(setData).catch(() => null);
+  const load = () =>
+    billingApi
+      .subscription()
+      .then(setData)
+      .catch(() => null);
   useEffect(() => {
     void load();
   }, []);
   if (!data?.subscription) return null;
   const subscription = data.subscription;
-  const latestPaidCycle = subscription.cycles.find(
-    (cycle) => cycle.status === 'SUCCEEDED',
-  );
+  const cancelled = subscription.status === 'cancelled';
+  const latestPaidCycle = subscription.cycles.find((cycle) => cycle.status === 'SUCCEEDED');
 
   const run = async (action: 'cancel' | 'resume') => {
     setBusy(true);
-    setMessage(null);
     try {
       if (action === 'cancel') await billingApi.cancel();
       else await billingApi.resume();
       await load();
-      setMessage(
+      showToast(
         action === 'cancel'
-          ? 'Auto-renew dihentikan. Akses tetap aktif sampai paid-through date.'
-          : 'Pembatalan berhasil dicabut.',
+          ? 'Perpanjangan otomatis dihentikan'
+          : 'Perpanjangan otomatis aktif lagi',
       );
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Operasi gagal.');
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : 'Perubahan gagal disimpan', {
+        error: true,
+      });
     } finally {
       setBusy(false);
     }
   };
 
-  const refund = async () => {
-    if (!latestPaidCycle || reason.trim().length < 10) return;
+  const requestRefund = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!latestPaidCycle || reason.trim().length < 10) {
+      setError('Tulis alasannya minimal 10 karakter.');
+      return;
+    }
     setBusy(true);
+    setError(null);
     try {
       const result = await billingApi.requestRefund({
         paymentReference: latestPaidCycle.reference,
         requestedAmount: latestPaidCycle.amount,
         reason: reason.trim(),
       });
-      setMessage(result.message);
-      setShowRefund(false);
+      showToast(result.message);
+      setRefundOpen(false);
       setReason('');
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Permintaan gagal.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Permintaan gagal dikirim.');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section className="mf-card rounded-[1.65rem] border bg-card p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><h2 className="text-lg font-black">Billing subscription</h2><p className="mt-1 text-sm text-muted-foreground">Status {subscription.status} · akses dibayar sampai {date(subscription.paidThrough)}</p></div>
-        {subscription.status === 'cancelled' ? (
-          <button type="button" disabled={busy} onClick={() => void run('resume')} className="rounded-xl border px-4 py-2 text-sm font-bold disabled:opacity-50">Batalkan cancellation</button>
-        ) : (
-          <button type="button" disabled={busy} onClick={() => void run('cancel')} className="rounded-xl border border-destructive/30 px-4 py-2 text-sm font-bold text-destructive disabled:opacity-50">Hentikan auto-renew</button>
-        )}
+    <SectionCard title="Langganan">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {cancelled
+            ? `Tidak diperpanjang. Akses berlaku sampai ${date(subscription.paidThrough)}.`
+            : `Diperpanjang otomatis. Sudah dibayar sampai ${date(subscription.paidThrough)}.`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {latestPaidCycle ? (
+            <Button variant="ghost" size="sm" onClick={() => setRefundOpen(true)}>
+              Minta pengembalian dana
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => (cancelled ? void run('resume') : setConfirmStop(true))}
+          >
+            {cancelled ? 'Perpanjang lagi' : 'Hentikan perpanjangan'}
+          </Button>
+        </div>
       </div>
-      {latestPaidCycle && <button type="button" onClick={() => setShowRefund((value) => !value)} className="mt-4 text-sm font-bold underline underline-offset-4">Ajukan refund pembayaran terakhir</button>}
-      {showRefund && latestPaidCycle && <div className="mt-4 space-y-3 rounded-2xl bg-muted/50 p-4"><p className="text-sm">Permintaan sebesar {new Intl.NumberFormat('id-ID', { style: 'currency', currency: latestPaidCycle.currency, maximumFractionDigits: 0 }).format(latestPaidCycle.amount)} akan ditinjau manual.</p><textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} placeholder="Jelaskan alasan refund (minimal 10 karakter)" className="w-full rounded-xl border bg-background p-3 text-sm" /><button type="button" disabled={busy || reason.trim().length < 10} onClick={() => void refund()} className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-40">Kirim permintaan</button></div>}
-      {message && <p role="status" className="mt-4 rounded-xl bg-muted p-3 text-sm">{message}</p>}
-    </section>
+
+      <ConfirmDialog
+        open={confirmStop}
+        title="Hentikan perpanjangan?"
+        description={`Paketmu tetap aktif sampai ${date(subscription.paidThrough)}, lalu kembali ke Free.`}
+        confirmLabel="Hentikan"
+        destructive
+        onConfirm={() => void run('cancel')}
+        onClose={() => setConfirmStop(false)}
+      />
+      <Modal
+        open={refundOpen && latestPaidCycle !== undefined}
+        onClose={() => setRefundOpen(false)}
+        title="Minta pengembalian dana"
+        description={
+          latestPaidCycle
+            ? `Permintaan ${new Intl.NumberFormat('id-ID', {
+                style: 'currency',
+                currency: latestPaidCycle.currency,
+                maximumFractionDigits: 0,
+              }).format(latestPaidCycle.amount)} akan ditinjau tim Manifly.`
+            : undefined
+        }
+      >
+        <form onSubmit={requestRefund} className="space-y-4">
+          <Field label="Alasan" htmlFor="refund-reason" error={error}>
+            <Textarea
+              id="refund-reason"
+              rows={3}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Field>
+          <FormActions
+            onCancel={() => setRefundOpen(false)}
+            submitting={busy}
+            submitLabel="Kirim permintaan"
+          />
+        </form>
+      </Modal>
+    </SectionCard>
   );
 }

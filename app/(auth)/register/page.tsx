@@ -1,127 +1,102 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { AuthError, AuthPanel, authLinkClass, returnPath } from "@/components/auth/AuthPanel";
+import { Field } from "@/components/shared/Field";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
+import { ApiError, authApi } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
-import { authApi, ApiError } from "@/lib/api";
-import { BrandMark } from "@/components/shared/Logo";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const setAuth = useAuthStore((s) => s.setAuth);
-
+  const setAuth = useAuthStore((state) => state.setAuth);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
-  const [showPassword, setShowPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setError("");
     if (form.password.length < 8) {
-      setError("Password minimal 8 karakter");
+      setPasswordError("Minimal 8 karakter.");
       return;
     }
-    setError("");
+    setPasswordError(null);
     setLoading(true);
     try {
       const { user, accessToken } = await authApi.register(form);
       setAuth(user, accessToken);
-      const returnTo = new URLSearchParams(window.location.search).get(
-        "returnTo",
+      router.replace(returnPath());
+    } catch (reason) {
+      setError(
+        reason instanceof ApiError
+          ? reason.message
+          : "Manifly belum bisa dihubungi. Periksa koneksimu, lalu coba lagi.",
       );
-      router.replace(
-        returnTo?.startsWith("/") && !returnTo.startsWith("//")
-          ? returnTo
-          : "/dashboard",
-      );
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Terjadi kesalahan");
-    } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="w-full max-w-sm">
-      <div className="flex flex-col items-center gap-2 mb-8">
-        <BrandMark size={52} decorative />
-        <h1 className="text-2xl font-bold">Manifly</h1>
-        <p className="text-sm text-muted-foreground">Buat akun baru</p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Nama</label>
-          <input
-            type="text"
+    <AuthPanel
+      title="Buat akun"
+      description="Gratis, dan bisa langsung mencatat."
+      footer={
+        <>
+          Sudah punya akun?{" "}
+          <Link href="/login" className={authLinkClass}>
+            Masuk
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        {error ? <AuthError>{error}</AuthError> : null}
+        <Field label="Nama" htmlFor="register-name">
+          <Input
+            id="register-name"
             required
             autoComplete="name"
             value={form.name}
-            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            placeholder="Nama kamu"
+            onChange={(event) => set({ name: event.target.value })}
           />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Email</label>
-          <input
+        </Field>
+        <Field label="Email" htmlFor="register-email">
+          <Input
+            id="register-email"
             type="email"
             required
             autoComplete="email"
             value={form.email}
-            onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            placeholder="kamu@email.com"
+            onChange={(event) => set({ email: event.target.value })}
           />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Password</label>
-          <div className="relative">
-            <input
-              type={showPassword ? "text" : "password"}
-              required
-              autoComplete="new-password"
-              value={form.password}
-              onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-              className="w-full rounded-lg border border-input bg-background px-3 py-2 pr-10 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-              placeholder="Min. 8 karakter"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="absolute inset-y-0 right-3 flex items-center text-muted-foreground hover:text-foreground"
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
+        </Field>
+        <Field
+          label="Kata sandi"
+          htmlFor="register-password"
+          hint="Minimal 8 karakter."
+          error={passwordError}
         >
-          {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+          <PasswordInput
+            id="register-password"
+            required
+            autoComplete="new-password"
+            value={form.password}
+            onChange={(event) => set({ password: event.target.value })}
+          />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" disabled={loading}>
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Daftar
-        </button>
+        </Button>
       </form>
-
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        Sudah punya akun?{" "}
-        <Link href="/login" className="font-medium text-primary hover:underline">
-          Masuk
-        </Link>
-      </p>
-    </div>
+    </AuthPanel>
   );
 }

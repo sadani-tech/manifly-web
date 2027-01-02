@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { Loader2, X } from 'lucide-react';
+import { Field } from '@/components/shared/Field';
+import { FormActions } from '@/components/shared/FormActions';
+import { Modal } from '@/components/shared/Modal';
+import { Select } from '@/components/ui/select';
 import {
   billingApi,
   type BillingSummary,
@@ -42,7 +44,7 @@ export function BillingCheckoutDialog({
       .then(setSummary)
       .catch((reason: unknown) =>
         setError(
-          reason instanceof Error ? reason.message : 'Quote tidak tersedia.',
+          reason instanceof Error ? reason.message : 'Harga belum tersedia.',
         ),
       );
   }, [plan.code, addonQuantity]);
@@ -83,10 +85,10 @@ export function BillingCheckoutDialog({
         (configuredHosts.length > 0 &&
           !configuredHosts.includes(url.hostname.toLowerCase()))
       )
-        throw new Error('Alamat hosted checkout tidak diizinkan.');
+        throw new Error('Alamat pembayaran tidak dikenal.');
       window.location.assign(url.toString());
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Checkout gagal.');
+      setError(reason instanceof Error ? reason.message : 'Pembayaran belum bisa dibuka.');
       setLoading(false);
     }
   };
@@ -96,27 +98,110 @@ export function BillingCheckoutDialog({
     3 - (summary?.configuration.plan.whatsappNumbers ?? 3),
   );
   const consentLabels = [
-    <span key="terms">Saya menyetujui <Link className="font-bold underline" href="/legal/terms" target="_blank">Terms and Conditions</Link>.</span>,
-    <span key="privacy">Saya menyetujui <Link className="font-bold underline" href="/legal/privacy" target="_blank">Privacy Policy</Link>.</span>,
-    <span key="refund">Saya memahami <Link className="font-bold underline" href="/legal/refund" target="_blank">Cancellation and Refund Policy</Link>.</span>,
+    <span key="terms">
+      Saya menyetujui{' '}
+      <Link className="font-semibold underline" href="/legal/terms" target="_blank">
+        Syarat dan Ketentuan
+      </Link>
+      .
+    </span>,
+    <span key="privacy">
+      Saya menyetujui{' '}
+      <Link className="font-semibold underline" href="/legal/privacy" target="_blank">
+        Kebijakan Privasi
+      </Link>
+      .
+    </span>,
+    <span key="refund">
+      Saya memahami{' '}
+      <Link className="font-semibold underline" href="/legal/refund" target="_blank">
+        Kebijakan Pembatalan dan Pengembalian Dana
+      </Link>
+      .
+    </span>,
   ];
 
-  const dialog = (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/78 p-3 backdrop-blur-md sm:p-4" role="dialog" aria-modal="true" aria-labelledby="checkout-title" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
-      <div className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-[1.75rem] border border-border/90 bg-card p-4 text-card-foreground shadow-[0_24px_80px_rgba(0,0,0,.48)] sm:p-7">
-        <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[.15em] text-kicker">Konfirmasi membership</p><h2 id="checkout-title" className="mt-1 text-2xl font-black">{plan.name} v{plan.version}</h2></div><button type="button" onClick={onClose} aria-label="Tutup" className="rounded-full border p-2"><X className="h-4 w-4" /></button></div>
-        <div className="mt-5 rounded-2xl bg-muted/60 p-4">
-          <label className="flex items-center justify-between gap-4 text-sm font-semibold"><span>Nomor WhatsApp tambahan</span><select value={addonQuantity} onChange={(event) => setAddonQuantity(Number(event.target.value))} className="rounded-lg border bg-background px-3 py-2" aria-label="Jumlah add-on nomor WhatsApp">{Array.from({ length: maximumAddon + 1 }, (_, quantity) => <option key={quantity} value={quantity}>{quantity}</option>)}</select></label>
-          <div className="mt-4 space-y-2 border-t pt-4 text-sm">{summary?.lineItems.map((item) => <div key={item.type} className="flex justify-between gap-3"><span>{item.name} {item.quantity > 1 ? `× ${item.quantity}` : ''}</span><strong>{money(item.amount)}</strong></div>) ?? <p>Memuat quote…</p>}</div>
-          {summary && <div className="mt-4 flex justify-between border-t pt-4 text-lg"><strong>Total bulanan</strong><strong>{money(summary.total)}</strong></div>}
+  return (
+    <Modal open onClose={onClose} title={`Paket ${plan.name}`} size="lg">
+      <form
+        className="space-y-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void checkout();
+        }}
+      >
+        {maximumAddon > 0 ? (
+          <Field label="Nomor WhatsApp tambahan" htmlFor="checkout-addon">
+            <Select
+              id="checkout-addon"
+              value={addonQuantity}
+              onValueChange={(value) => setAddonQuantity(Number(value))}
+              options={Array.from({ length: maximumAddon + 1 }, (_, quantity) => ({
+                value: String(quantity),
+                label: quantity === 0 ? 'Tidak perlu' : `${quantity} nomor`,
+              }))}
+            />
+          </Field>
+        ) : null}
+        <dl className="space-y-2 rounded-2xl bg-muted/60 p-4 text-sm">
+          {summary ? (
+            <>
+              {summary.lineItems.map((item) => (
+                <div key={item.type} className="flex justify-between gap-3">
+                  <dt>
+                    {item.name}
+                    {item.quantity > 1 ? ` × ${item.quantity}` : ''}
+                  </dt>
+                  <dd className="font-semibold tabular-nums">{money(item.amount)}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between gap-3 border-t border-border pt-3 text-base font-bold">
+                <dt>Total per bulan</dt>
+                <dd className="tabular-nums">{money(summary.total)}</dd>
+              </div>
+            </>
+          ) : (
+            <div className="text-muted-foreground">
+              {error ? 'Harga belum bisa dimuat.' : 'Menghitung harga…'}
+            </div>
+          )}
+        </dl>
+        <div className="space-y-2 text-sm text-muted-foreground">
+          <p>Pembayaran pertama dilakukan sekarang, lalu diperpanjang otomatis setiap bulan.</p>
+          {summary?.replacementDisclosure ? <p>{summary.replacementDisclosure}</p> : null}
+          {summary?.providerCostNotice ? <p>{summary.providerCostNotice}</p> : null}
         </div>
-        <div className="mt-4 space-y-2 text-xs leading-5 text-muted-foreground"><p>Pembayaran pertama dilakukan saat checkout dan diperpanjang otomatis setiap bulan.</p><p>{summary?.replacementDisclosure}</p><p>{summary?.providerCostNotice}</p></div>
-        <div className="mt-5 space-y-3">{consentLabels.map((label, index) => <label key={index} className="flex cursor-pointer items-start gap-3 text-sm"><input type="checkbox" checked={consents[index]} onChange={(event) => setConsents((current) => current.map((value, item) => item === index ? event.target.checked : value))} className="mt-1 h-4 w-4" />{label}</label>)}</div>
-        {error && <p role="alert" className="mt-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
-        <button type="button" onClick={() => void checkout()} disabled={!summary || !consents.every(Boolean) || loading} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-black text-primary-foreground disabled:opacity-40">{loading && <Loader2 className="h-4 w-4 animate-spin" />}{loading ? 'Menyiapkan pembayaran…' : 'Lanjut ke pembayaran aman'}</button>
-      </div>
-    </div>
+        <div className="space-y-3">
+          {consentLabels.map((label, index) => (
+            <label key={index} className="flex cursor-pointer items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={consents[index]}
+                onChange={(event) =>
+                  setConsents((current) =>
+                    current.map((value, item) =>
+                      item === index ? event.target.checked : value,
+                    ),
+                  )
+                }
+                className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <FormActions
+          onCancel={onClose}
+          submitting={loading}
+          disabled={!summary || !consents.every(Boolean)}
+          submitLabel="Lanjut ke pembayaran"
+        />
+      </form>
+    </Modal>
   );
-
-  return typeof document === 'undefined' ? null : createPortal(dialog, document.body);
 }

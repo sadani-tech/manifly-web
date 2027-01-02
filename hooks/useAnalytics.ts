@@ -81,7 +81,7 @@ export function useAnalytics(opts: AnalyticsOptions = {}) {
       const cat = byId.get(categoryId);
       out.push({
         categoryId,
-        categoryName: cat?.name ?? "Unknown",
+        categoryName: cat?.name ?? "Tanpa kategori",
         color: cat?.color ?? "#94a3b8",
         total: round2(total),
         percentage: grand > 0 ? round2((total / grand) * 100) : 0,
@@ -104,7 +104,7 @@ export function useAnalytics(opts: AnalyticsOptions = {}) {
       const cat = byId.get(categoryId);
       out.push({
         categoryId,
-        categoryName: cat?.name ?? "Unknown",
+        categoryName: cat?.name ?? "Tanpa kategori",
         color: cat?.color ?? "#94a3b8",
         total: round2(total),
         percentage: grand > 0 ? round2((total / grand) * 100) : 0,

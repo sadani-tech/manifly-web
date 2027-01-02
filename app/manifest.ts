@@ -85,10 +85,10 @@ export default function manifest(): ManifestWithShareTarget {
     ],
     shortcuts: [
       {
-        name: "Tambah transaksi",
-        short_name: "Tambah",
-        description: "Catat uang masuk atau keluar dengan cepat",
-        url: "/transactions",
+        name: "Catat cepat",
+        short_name: "Catat",
+        description: "Ketik, bicara, atau foto struk untuk mencatat transaksi",
+        url: "/dashboard?catat=1&from=link",
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
         ],

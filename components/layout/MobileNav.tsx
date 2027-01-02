@@ -3,62 +3,41 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { MoreHorizontal, Plus, X } from "lucide-react";
 import {
-  ArrowLeftRight,
-  BarChart3,
-  HandCoins,
-  HeartPulse,
-  LayoutDashboard,
-  MessageSquare,
-  MoreHorizontal,
-  PiggyBank,
-  Repeat,
-  ScanLine,
-  Settings,
-  Tags,
-  WalletCards,
-  WandSparkles,
-  UserCircle,
-  X,
-  Target,
-  Landmark,
-  ChartNoAxesCombined,
-  CircleHelp,
-  MessageCircleMore,
-  type LucideIcon,
-} from "lucide-react";
-import { HELP_ITEMS, NAV_ITEMS } from "@/lib/constants";
-import { cn } from "@/lib/utils";
+  DAILY_ITEMS,
+  FINANCIAL_ITEMS,
+  HELP_ITEMS,
+  MANAGE_ITEMS,
+  SUPPORT_ITEMS,
+} from "@/lib/constants";
+import { isActivePath, NAV_ICONS, type NavItem } from "@/components/layout/navIcons";
+import { useRecordAction } from "@/hooks/useRecordAction";
 import { v2Flags } from "@/lib/featureFlags";
+import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = {
-  LayoutDashboard,
-  ArrowLeftRight,
-  PiggyBank,
-  Repeat,
-  HandCoins,
-  ScanLine,
-  Tags,
-  BarChart3,
-  UserCircle,
-  MessageSquare,
-  HeartPulse,
-  Settings,
-  WalletCards,
-  WandSparkles,
-  Target,
-  Landmark,
-  ChartNoAxesCombined,
-  CircleHelp,
-  MessageCircleMore,
-};
+// Two tabs on each side of the record button; the rest lives in "Lainnya".
+const TABS = DAILY_ITEMS.slice(0, 3);
 
-// A bottom bar fits ~5 slots comfortably on a phone. Show the four most-used
-// destinations plus a "More" button that reveals the rest in a sheet.
-const PRIMARY_HREFS = ["/dashboard", "/transactions", "/budget", "/financial"];
+const GROUPS: ReadonlyArray<{ title: string; items: readonly NavItem[] }> = [
+  { title: "Harian", items: DAILY_ITEMS.slice(3) },
+  ...(v2Flags.financialNavigation ? [{ title: "Keuangan", items: FINANCIAL_ITEMS }] : []),
+  { title: "Kelola", items: MANAGE_ITEMS },
+  {
+    title: "Bantuan & akun",
+    items: [
+      ...SUPPORT_ITEMS.filter((item) => item.href !== "/help" || v2Flags.help),
+      ...HELP_ITEMS.filter((item) => item.href === "/feedback" && v2Flags.feedback),
+    ],
+  },
+];
+
+const TAB_CLASS =
+  "focus-ring flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-2xl px-1 text-[11px] leading-none transition-colors active:scale-95";
 
 export const MobileNav: React.FC = () => {
   const pathname = usePathname();
+  const { canRecord, record } = useRecordAction("fab");
   const [moreOpen, setMoreOpen] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -67,134 +46,163 @@ export const MobileNav: React.FC = () => {
     if (!moreOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const focusable = () => Array.from(sheetRef.current?.querySelectorAll<HTMLElement>('a, button, [tabindex]:not([tabindex="-1"])') ?? []);
-    requestAnimationFrame(() => focusable()[0]?.focus());
+    const focusable = () =>
+      Array.from(sheetRef.current?.querySelectorAll<HTMLElement>("a, button") ?? []);
+    requestAnimationFrame(() => sheetRef.current?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setMoreOpen(false); moreButtonRef.current?.focus(); return; }
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+        moreButtonRef.current?.focus();
+        return;
+      }
       if (event.key !== "Tab") return;
-      const elements = focusable(); if (!elements.length) return;
-      const first = elements[0]; const last = elements[elements.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      const elements = focusable();
+      if (!elements.length) return;
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener("keydown", onKeyDown); };
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [moreOpen]);
 
-  const navigation = NAV_ITEMS.filter((item) =>
-    item.href === "/financial" ? v2Flags.financialNavigation : true,
-  );
-  const primary = navigation.filter((i) => PRIMARY_HREFS.includes(i.href));
-  const supportItems = HELP_ITEMS.filter((item) =>
-    item.href === "/help" ? false : item.href === "/feedback" ? v2Flags.feedback : false,
-  );
-  const secondary = [...navigation.filter((i) => !PRIMARY_HREFS.includes(i.href)), ...supportItems];
+  const moreActive =
+    !TABS.some((item) => isActivePath(pathname, item.href)) || moreOpen;
 
-  const isActive = (href: string) =>
-    pathname === href || pathname.startsWith(`${href}/`);
-  const secondaryActive = secondary.some((i) => isActive(i.href));
+  const renderTab = (item: NavItem) => {
+    const Icon = NAV_ICONS[item.icon];
+    const active = isActivePath(pathname, item.href) && !moreOpen;
+    return (
+      <li key={item.href}>
+        <Link
+          href={item.href}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            TAB_CLASS,
+            active ? "font-bold text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <TabIcon active={active}>
+            <Icon className="h-5 w-5" />
+          </TabIcon>
+          {item.label}
+        </Link>
+      </li>
+    );
+  };
 
   return (
     <>
-      {/* "More" sheet */}
-      {moreOpen && (
+      {moreOpen ? (
         <div
-          className="md:hidden fixed inset-0 z-40"
+          className="fixed inset-0 z-40 md:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Menu lainnya"
         >
           <div
-            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             onClick={() => setMoreOpen(false)}
           />
-          <div ref={sheetRef} className="glass-surface absolute inset-x-0 bottom-0 max-h-[82dvh] overflow-y-auto rounded-t-[2rem] border-t border-brand-navy/15 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted-foreground/30" />
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Menu lainnya</h2>
+          <div
+            ref={sheetRef}
+            tabIndex={-1}
+            className="page-enter absolute inset-x-0 bottom-0 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[1.75rem] border-t border-border bg-card px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl outline-none"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Semua menu</h2>
               <button
+                type="button"
                 onClick={() => setMoreOpen(false)}
-                aria-label="Tutup"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent"
+                aria-label="Tutup menu"
+                className="focus-ring flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
-            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {secondary.map((item) => {
-                const Icon = ICONS[item.icon];
-                const active = isActive(item.href);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={() => setMoreOpen(false)}
-                      className={cn(
-                        "focus-ring flex flex-col items-center justify-center gap-1.5 rounded-2xl border p-3 text-center transition-[transform,background-color,border-color] active:scale-[0.98]",
-                        active
-                          ? "neo-sticker border-brand-navy/50 bg-brand-lime font-bold text-brand-navy"
-                          : "border-border text-muted-foreground hover:-rotate-1 hover:bg-accent hover:text-foreground",
-                      )}
-                    >
-                      {Icon ? <Icon className="h-5 w-5" /> : null}
-                      <span className="text-xs leading-tight">
-                        {item.label}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            {GROUPS.map((group) => (
+              <section key={group.title} className="mt-3">
+                <h3 className="mb-1.5 text-xs font-bold text-muted-foreground">
+                  {group.title}
+                </h3>
+                <ul className="grid grid-cols-3 gap-2">
+                  {group.items.map((item) => {
+                    const Icon = NAV_ICONS[item.icon];
+                    const active = isActivePath(pathname, item.href);
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          onClick={() => setMoreOpen(false)}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "focus-ring flex h-[4.5rem] flex-col items-center justify-center gap-1.5 rounded-2xl px-1 text-center text-xs font-semibold leading-tight transition-colors active:scale-[0.98]",
+                            active
+                              ? "bg-brand-lime text-brand-navy"
+                              : "bg-muted/60 text-foreground hover:bg-accent",
+                          )}
+                        >
+                          <Icon className="h-5 w-5" />
+                          {item.label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
           </div>
         </div>
-      )}
+      ) : null}
 
-      {/* Bottom tab bar */}
       <nav
-        aria-label="Primary"
-        className="glass-surface fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-30 rounded-[1.35rem] border border-brand-navy/15 shadow-[0_18px_45px_rgba(15,23,42,.16)] md:hidden"
+        aria-label="Navigasi utama"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card shadow-[0_-8px_24px_rgba(0,0,0,.07)] pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        <ul className="grid grid-cols-5">
-          {primary.map((item) => {
-            const Icon = ICONS[item.icon];
-            const active = isActive(item.href);
-            return (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  aria-label={item.label}
-                  title={item.label}
-                  className={cn(
-                    "focus-ring relative m-1 flex min-h-[3.25rem] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-xs transition-[color,background-color,transform] active:scale-95",
-                    active
-                      ? "bg-brand-lime font-semibold text-brand-navy"
-                      : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                  )}
-                >
-                  {Icon ? <Icon className="h-5 w-5 shrink-0" /> : null}
-                  <span className="max-w-full truncate text-[11px] leading-none">
-                    {item.label}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
+        <ul className="mx-auto grid max-w-lg grid-cols-5 items-center px-1.5 py-1">
+          {TABS.slice(0, 2).map(renderTab)}
+          <li className="flex justify-center">
+            <button
+              type="button"
+              // PRD v2.1a D-02: "+" opens Catat Cepat; the full form is one
+              // tap away inside the panel.
+              onClick={record}
+              aria-label="Catat cepat"
+              aria-disabled={!canRecord}
+              className={cn(
+                "focus-ring flex h-14 w-14 -translate-y-3 items-center justify-center rounded-2xl bg-brand-lime text-brand-navy shadow-[0_10px_24px_rgba(0,0,0,.24)] ring-4 ring-card transition-transform active:scale-95",
+                !canRecord && "opacity-60",
+              )}
+            >
+              <Plus className="h-7 w-7" strokeWidth={2.5} />
+            </button>
+          </li>
+          {TABS.slice(2).map(renderTab)}
           <li>
             <button
               ref={moreButtonRef}
+              type="button"
               onClick={() => setMoreOpen(true)}
-              aria-label="Menu lainnya"
-              title="Menu lainnya"
+              aria-haspopup="dialog"
               aria-expanded={moreOpen}
               className={cn(
-                "focus-ring relative m-1 flex min-h-[3.25rem] w-[calc(100%_-_0.5rem)] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-xs transition-[color,background-color,transform] active:scale-95",
-                secondaryActive || moreOpen
-                  ? "bg-brand-lime font-semibold text-brand-navy"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                TAB_CLASS,
+                moreActive ? "font-bold text-foreground" : "text-muted-foreground",
               )}
             >
-              <MoreHorizontal className="h-5 w-5 shrink-0" />
-              <span className="text-[11px] leading-none">Lainnya</span>
+              <TabIcon active={moreActive}>
+                <MoreHorizontal className="h-5 w-5" />
+              </TabIcon>
+              Lainnya
             </button>
           </li>
         </ul>
@@ -202,3 +210,16 @@ export const MobileNav: React.FC = () => {
     </>
   );
 };
+
+function TabIcon({ active, children }: { active: boolean; children: React.ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
+        active && "bg-brand-lime text-brand-navy",
+      )}
+    >
+      {children}
+    </span>
+  );
+}

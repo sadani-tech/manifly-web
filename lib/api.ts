@@ -34,6 +34,8 @@ function handleStaleSession(): void {
   }
 }
 
+const ASKS_PASSWORD = /^\/users\/(password$|whatsapp\/numbers\/)/;
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
@@ -56,17 +58,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     // Only a rejected *authenticated* request signals a stale session. A 401
     // from login/forgot-password (no token sent) is just bad credentials and
     // must surface to the caller as an ApiError instead.
-    if (res.status === 401 && token) handleStaleSession();
     const body = await res.json().catch(() => ({}));
     const message = body?.message ?? `HTTP ${res.status}`;
+    // Endpoints that ask for the password again also answer 401, with their
+    // own message, when it is wrong. That must not sign the user out.
+    const wrongPassword = ASKS_PASSWORD.test(path) && message !== "Unauthorized";
+    if (res.status === 401 && token && !wrongPassword) handleStaleSession();
     throw new ApiError(
       res.status,
       Array.isArray(message) ? message.join(", ") : message,
     );
   }
 
-  if (res.status === 204) return undefined as T;
-  return res.json();
+  // Some endpoints answer 200 or 201 without a body instead of 204.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export class ApiError extends Error {
@@ -82,14 +88,25 @@ export interface WhatsappStatus {
   state: "connected" | "not_connected" | "restricted" | "channel_unavailable";
   linked: boolean;
   activeCount: number;
+  limit: number;
   businessPhone?: string | null;
-  numbers: Array<{
-    id: string;
-    label: string;
-    phone: string;
-    state: string;
-    isPrimary: boolean;
-  }>;
+  numbers: WhatsappNumber[];
+}
+
+export interface WhatsappNumber {
+  id: string;
+  label: string;
+  phone: string;
+  state: "active" | "restricted" | "revoked";
+  isPrimary: boolean;
+  notificationsEnabled: boolean;
+  linkedAt: string;
+}
+
+export interface WhatsappLinkInvite {
+  linkUrl: string;
+  expiresAt: string;
+  label: string;
 }
 
 export interface WhatsappChallenge {
@@ -104,6 +121,27 @@ export interface WhatsappChallenge {
 
 export const whatsappV2Api = {
   status: () => request<WhatsappStatus>("/users/whatsapp"),
+  /** Only call after the person has accepted the WhatsApp processing notice. */
+  invite: (label?: string) =>
+    request<WhatsappLinkInvite>("/users/whatsapp/numbers/challenge", {
+      method: "POST",
+      body: JSON.stringify({ label, acceptWhatsAppNotice: true }),
+    }),
+  updateNumber: (
+    id: string,
+    data: Partial<Pick<WhatsappNumber, "label" | "notificationsEnabled">>,
+  ) =>
+    request<unknown>(`/users/whatsapp/numbers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  setPrimary: (id: string) =>
+    request<unknown>(`/users/whatsapp/numbers/${id}/primary`, { method: "POST" }),
+  unlink: (id: string, password: string) =>
+    request<void>(`/users/whatsapp/numbers/${id}`, {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
+    }),
   challenge: (label: string) =>
     request<WhatsappChallenge>("/users/whatsapp/link", {
       method: "POST",
@@ -486,6 +524,67 @@ export const transactionsApi = {
   },
 };
 
+// ── Quick entry (PRD v2.1a "Catat Cepat") ───────────────────────────────────
+
+export interface QuickDraft {
+  amount: number;
+  type: "income" | "expense";
+  categoryId: string | null;
+  date: string;
+  notes: string | null;
+  confidence: number;
+  ambiguousFields: string[];
+  categoryFrom: "parser" | "history" | null;
+}
+
+export interface QuickParseResponse {
+  source: "template" | "ai";
+  drafts: QuickDraft[];
+}
+
+export interface QuickSuggestion {
+  notes: string;
+  type: "income" | "expense";
+  categoryId: string | null;
+  amount: number;
+  count: number;
+}
+
+export const quickEntryApi = {
+  capabilities: () =>
+    request<{ voice: boolean; receipt: boolean }>("/quick-entry/capabilities"),
+  suggestions: () => request<QuickSuggestion[]>("/quick-entry/suggestions"),
+  parse: (text: string) =>
+    request<QuickParseResponse>("/quick-entry/parse", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  voice: (audio: Blob) => {
+    const body = new FormData();
+    const ext = audio.type.includes("mp4")
+      ? "m4a"
+      : audio.type.includes("ogg")
+        ? "ogg"
+        : "webm";
+    body.append("file", audio, `catat.${ext}`);
+    return request<QuickParseResponse & { transcript: string }>(
+      "/quick-entry/voice",
+      { method: "POST", body },
+    );
+  },
+  receipt: (image: Blob, caption?: string) => {
+    const body = new FormData();
+    body.append("file", image, "struk.jpg");
+    if (caption) body.append("caption", caption);
+    return request<
+      QuickParseResponse & {
+        merchantName: string | null;
+        paymentStatus: "success" | "pending" | "failed" | "unknown";
+      }
+    >("/quick-entry/receipt", { method: "POST", body });
+  },
+};
+
 export async function syncOfflineTransactions(): Promise<number> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return 0;
   let synced = 0;
@@ -781,7 +880,7 @@ export const billingApi = {
 // ── Backup ────────────────────────────────────────────────────────────────────
 
 export interface BackupData {
-  version: 2 | 3 | 4 | 5;
+  version: 2 | 3 | 4 | 5 | 6;
   exportedAt: string;
   transactions: ApiTransaction[];
   categories: ApiCategory[];
@@ -1118,6 +1217,15 @@ export interface CreateDebtInput {
   dueDate?: string;
 }
 
+/** `null` clears an optional field. */
+export interface UpdateDebtInput {
+  direction?: ApiDebt["direction"];
+  amount?: number;
+  counterpartyName?: string;
+  notes?: string | null;
+  dueDate?: string | null;
+}
+
 export const debtsApi = {
   getAll: (status?: "active" | "settled") => {
     const qs = status ? `?status=${status}` : "";
@@ -1125,7 +1233,7 @@ export const debtsApi = {
   },
   create: (data: CreateDebtInput) =>
     request<ApiDebt>("/debts", { method: "POST", body: JSON.stringify(data) }),
-  update: (id: string, data: Partial<CreateDebtInput>) =>
+  update: (id: string, data: UpdateDebtInput) =>
     request<ApiDebt>(`/debts/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),

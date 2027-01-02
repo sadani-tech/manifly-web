@@ -1,45 +1,48 @@
 "use client";
 
 import * as React from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useCurrency } from "@/hooks/useCurrency";
 import { NumericTransition } from "@/components/motion/NumericTransition";
 import type { CurrencyCode } from "@/lib/types";
 
-type Tone = "neutral" | "income" | "expense";
+type Tone = "income" | "expense";
 
 interface SummaryCardProps {
   label: string;
   amount: number;
-  tone?: Tone;
-  icon?: React.ReactNode;
-  hint?: string;
+  tone: Tone;
+  icon: React.ReactNode;
+  hint?: React.ReactNode;
   /** Currency `amount` is denominated in; converted for display if different. */
   from?: CurrencyCode;
+  href: string;
+  onClick?: () => void;
+  loading?: boolean;
 }
 
-const toneAccent: Record<Tone, string> = {
-  neutral: "bg-muted text-foreground",
+const SURFACE: Record<Tone, string> = {
+  income: "border-brand-navy/20 bg-brand-lime text-brand-navy",
+  expense: "border-white/10 bg-brand-navy text-white",
+};
+
+const ICON: Record<Tone, string> = {
   income: "bg-brand-navy text-brand-lime",
   expense: "bg-brand-lime text-brand-navy",
 };
 
-const toneSurface: Record<Tone, string> = {
-  neutral: "border-brand-navy/15 bg-card text-foreground",
-  income:
-    "rounded-[2rem] rounded-br-[0.85rem] border-brand-navy/25 bg-brand-lime text-brand-navy",
-  expense:
-    "rounded-[2rem] rounded-tl-[0.85rem] border-brand-navy bg-brand-navy text-white",
-};
-
+/** One money figure that opens the matching list of transactions. */
 export const SummaryCard: React.FC<SummaryCardProps> = ({
   label,
   amount,
-  tone = "neutral",
+  tone,
   icon,
   hint,
   from,
+  href,
+  onClick,
+  loading,
 }) => {
   const { fmt } = useCurrency();
   const format = React.useCallback(
@@ -47,55 +50,38 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
     [fmt, from],
   );
   return (
-    <Card
+    <Link
+      href={href}
+      onClick={onClick}
       className={cn(
-        "group interactive-lift metric-sheen neo-sticker h-full overflow-hidden",
-        toneSurface[tone],
+        "focus-ring interactive-lift flex min-w-0 flex-col justify-between gap-3 rounded-2xl border p-4 sm:p-5",
+        SURFACE[tone],
       )}
     >
-      <CardContent className="flex h-full items-center p-5 sm:p-6">
-        <div className="flex w-full items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1.5">
-            <p
-              className={cn(
-                "text-xs font-bold uppercase tracking-[0.12em]",
-                tone === "expense" ? "text-white/55" : "text-brand-navy/60",
-              )}
-            >
-              {label}
-            </p>
-            <p
-              data-numeric
-              className={cn(
-                "display-number break-words text-2xl font-black sm:text-[1.7rem]",
-                tone === "expense" ? "text-white" : "text-brand-navy",
-              )}
-            >
-              <NumericTransition value={amount} format={format} />
-            </p>
-            {hint ? (
-              <p
-                className={cn(
-                  "text-xs",
-                  tone === "expense" ? "text-white/50" : "text-brand-navy/65",
-                )}
-              >
-                {hint}
-              </p>
-            ) : null}
-          </div>
-          {icon ? (
-            <div
-              className={cn(
-                "flex h-11 w-11 shrink-0 items-center justify-center rounded-[1rem] shadow-sm transition-transform group-hover:rotate-6",
-                toneAccent[tone],
-              )}
-            >
-              {icon}
-            </div>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
+      <span className="flex items-center justify-between gap-2">
+        <span className="text-sm font-bold opacity-75">{label}</span>
+        <span
+          className={cn(
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+            ICON[tone],
+          )}
+        >
+          {icon}
+        </span>
+      </span>
+      <span className="min-w-0">
+        <span
+          data-numeric
+          className="display-number block break-words text-[clamp(1.1rem,5vw,1.65rem)] font-black leading-tight"
+        >
+          {loading ? (
+            <span className="block h-[1.25em] w-3/4 animate-pulse rounded-lg bg-current opacity-15" />
+          ) : (
+            <NumericTransition value={amount} format={format} />
+          )}
+        </span>
+        {hint && !loading ? <span className="mt-1 block text-xs opacity-65">{hint}</span> : null}
+      </span>
+    </Link>
   );
 };

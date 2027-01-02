@@ -20,7 +20,7 @@ export const NotFoundView: React.FC = () => (
         Halaman ini sedang terbang entah ke mana.
       </h1>
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted-foreground sm:text-base">
-        Alamat yang kamu buka tidak ditemukan. Kembali ke dashboard atau ke
+        Alamat yang kamu buka tidak ditemukan. Kembali ke Beranda atau ke
         halaman sebelumnya untuk melanjutkan.
       </p>
       <div className="mt-7 flex flex-col justify-center gap-2 sm:flex-row">
@@ -28,7 +28,7 @@ export const NotFoundView: React.FC = () => (
           href="/dashboard"
           className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-lime px-5 text-sm font-black text-brand-navy shadow-[4px_4px_0_color-mix(in_srgb,var(--brand-navy)_16%,transparent)] transition-transform hover:-translate-y-0.5"
         >
-          <Home className="h-4 w-4" aria-hidden="true" /> Ke dashboard
+          <Home className="h-4 w-4" aria-hidden="true" /> Ke Beranda
         </Link>
         <button
           type="button"

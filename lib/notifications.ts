@@ -18,15 +18,15 @@ export async function showDailyReminderNotification(): Promise<void> {
 
   const registration = await navigator.serviceWorker?.ready;
   if (registration) {
-    await registration.showNotification("Manifly Reminder", {
-      body: "Don't forget to record your transactions for today! 💰",
+    await registration.showNotification("Sudah catat hari ini?", {
+      body: "Buka Manifly dan tulis pengeluaranmu, misalnya: kopi 15rb.",
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       tag: "daily-reminder",
     });
   } else {
-    new Notification("Manifly Reminder", {
-      body: "Don't forget to record your transactions for today! 💰",
+    new Notification("Sudah catat hari ini?", {
+      body: "Buka Manifly dan tulis pengeluaranmu, misalnya: kopi 15rb.",
       icon: "/icons/icon-192.png",
     });
   }
@@ -58,18 +58,18 @@ export async function showOverBudgetNotification(
   if (Notification.permission !== "granted") return;
 
   const pct = Math.round((spent / limit) * 100);
-  const body = `${categoryName}: ${pct}% dari anggaran terpakai. Segera tinjau pengeluaranmu.`;
+  const body = `${categoryName}: ${pct}% budget terpakai. Cek pengeluaranmu.`;
 
   const registration = await navigator.serviceWorker?.ready;
   if (registration) {
-    await registration.showNotification("Anggaran Terlampaui! ⚠️", {
+    await registration.showNotification("Budget terlewati", {
       body,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       tag: `over-budget-${categoryName}`,
     });
   } else {
-    new Notification("Anggaran Terlampaui! ⚠️", {
+    new Notification("Budget terlewati", {
       body,
       icon: "/icons/icon-192.png",
     });

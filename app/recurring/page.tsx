@@ -1,32 +1,56 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-  Repeat,
-  Plus,
-  Pencil,
-  Trash2,
-  PauseCircle,
-  PlayCircle,
-  Sparkles,
-} from "lucide-react";
-import { useRecurringStore } from "@/store/recurringStore";
-import { useCategoryStore } from "@/store/categoryStore";
-import { useProcessOverdueRecurring } from "@/hooks/useProcessOverdueRecurring";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { CategoryIcon } from "@/components/categories/CategoryIcon";
 import { RecurringModal } from "@/components/recurring/RecurringModal";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { Chip, ChipRow, SearchField, SortSelect } from "@/components/shared/ListControls";
+import { ListCard, ListRow } from "@/components/shared/ListRow";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { StatTile } from "@/components/shared/StatTile";
+import { Button } from "@/components/ui/button";
+import { Menu } from "@/components/ui/menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useCategories } from "@/hooks/useCategories";
+import { useCurrency } from "@/hooks/useCurrency";
+import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
+import { useDueRecurring } from "@/hooks/useDueRecurring";
 import type { ApiRecurring } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { formatDay, matchesQuery, relativeDay } from "@/lib/listing";
+import { FREQUENCY_LABELS, monthlyEquivalent } from "@/lib/recurring";
 import { useAccountStore } from "@/store/accountStore";
+import { useRecurringStore } from "@/store/recurringStore";
+import { showToast } from "@/store/toastStore";
 
-const FREQ_LABELS: Record<string, string> = {
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
-  yearly: "Yearly",
+type Filter = "all" | "expense" | "income" | "paused";
+type Sort = "next" | "amount_desc" | "amount_asc" | "name";
+
+const SORTS: ReadonlyArray<{ value: Sort; label: string }> = [
+  { value: "next", label: "Jadwal terdekat" },
+  { value: "amount_desc", label: "Nominal terbesar" },
+  { value: "amount_asc", label: "Nominal terkecil" },
+  { value: "name", label: "Nama A–Z" },
+];
+
+const FILTERS: Record<Filter, { label: string; test: (item: ApiRecurring) => boolean }> = {
+  all: { label: "Semua", test: () => true },
+  expense: { label: "Pengeluaran", test: (item) => item.type === "expense" },
+  income: { label: "Pemasukan", test: (item) => item.type === "income" },
+  paused: { label: "Dijeda", test: (item) => !item.isActive },
 };
 
 export default function RecurringPage() {
-  useProcessOverdueRecurring();
+  const { count: dueCount, record } = useDueRecurring();
+  // Opening this page records what is due. A failed run is not repeated here.
+  const tried = useRef(0);
+  useEffect(() => {
+    if (dueCount === 0) tried.current = 0;
+    if (dueCount === tried.current) return;
+    tried.current = dueCount;
+    void record();
+  }, [dueCount, record]);
 
   const {
     recurrings,
@@ -36,167 +60,247 @@ export default function RecurringPage() {
     toggleActive,
     deleteRecurring,
   } = useRecurringStore();
-  const { categories } = useCategoryStore();
-  const accounts = useAccountStore((state) => state.accounts);
-  const activeAccountId = useAccountStore((state) => state.activeAccountId);
-  const activeAccount = accounts.find((account) => account.id === activeAccountId);
-  const visibleRecurrings = recurrings.filter((item) => item.accountId === activeAccountId);
+  const { getCategory } = useCategories();
+  const { fmt, fmtSigned } = useCurrency();
+  const ledgerCurrency = useLedgerCurrency();
+  const activeAccount = useAccountStore((state) =>
+    state.accounts.find((account) => account.id === state.activeAccountId),
+  );
   const canWrite = !!activeAccount && activeAccount.role !== "viewer";
 
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("next");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ApiRecurring | null>(null);
+  const [confirming, setConfirming] = useState<ApiRecurring | null>(null);
 
   useEffect(() => {
-    if (!hasLoaded) fetchRecurrings();
+    if (!hasLoaded) fetchRecurrings().catch(() => undefined);
   }, [hasLoaded, fetchRecurrings]);
 
-  function getCategoryName(categoryId: string | null) {
-    if (!categoryId) return "—";
-    return categories.find((c) => c.id === categoryId)?.name ?? "—";
-  }
+  const inPocket = useMemo(
+    () => recurrings.filter((item) => item.accountId === activeAccount?.id),
+    [recurrings, activeAccount?.id],
+  );
 
-  function handleEdit(item: ApiRecurring) {
+  const nameOf = (item: ApiRecurring) =>
+    item.notes || getCategory(item.categoryId)?.name || "Tanpa nama";
+
+  const compare: Record<Sort, (a: ApiRecurring, b: ApiRecurring) => number> = {
+    // Paused items have no upcoming run that matters, so they go last.
+    next: (a, b) =>
+      Number(b.isActive) - Number(a.isActive) || a.nextRunDate.localeCompare(b.nextRunDate),
+    amount_desc: (a, b) => Number(b.amount) - Number(a.amount),
+    amount_asc: (a, b) => Number(a.amount) - Number(b.amount),
+    name: (a, b) => nameOf(a).localeCompare(nameOf(b), "id"),
+  };
+
+  const visible = inPocket
+    .filter(FILTERS[filter].test)
+    .filter((item) =>
+      matchesQuery(
+        query,
+        [item.notes, getCategory(item.categoryId)?.name, FREQUENCY_LABELS[item.frequency]],
+        Number(item.amount),
+      ),
+    )
+    .sort(compare[sort]);
+
+  const perMonth = (type: ApiRecurring["type"]) =>
+    inPocket
+      .filter((item) => item.isActive && item.type === type)
+      .reduce((sum, item) => sum + monthlyEquivalent(item), 0);
+
+  const openForm = (item: ApiRecurring | null) => {
     setEditing(item);
     setModalOpen(true);
-  }
+  };
 
-  function handleNew() {
-    setEditing(null);
-    setModalOpen(true);
-  }
-
-  async function handleDelete(id: string) {
-    if (
-      !confirm(
-        "Delete this recurring template? Already-generated transactions will not be deleted.",
-      )
-    )
-      return;
-    await deleteRecurring(id);
-  }
+  const attempt = async (task: () => Promise<void>, message: string) => {
+    try {
+      await task();
+      showToast(message);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal memperbarui", { error: true });
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.15em] text-kicker">
-            <Sparkles className="h-3.5 w-3.5" /> Sekali atur, lanjut mengalir
-          </p>
-          <h2 className="text-2xl font-bold tracking-[-0.025em] sm:text-3xl">
-            Transaksi Berulang
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Gaji, tagihan, dan langganan rutin—biar Flow yang ingat.
-          </p>
-        </div>
-        <button
-          onClick={handleNew}
-          disabled={!canWrite}
-          className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-transform hover:-translate-y-0.5 hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          New
-        </button>
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        kicker="Sekali atur, lanjut mengalir"
+        title="Transaksi rutin"
+        description="Gaji, tagihan, dan langganan dengan jadwal tetap."
+        actions={
+          <Button onClick={() => openForm(null)} disabled={!canWrite}>
+            <Plus className="h-4 w-4" /> Tambah
+          </Button>
+        }
+      />
 
-      {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
-
-      {!loading && visibleRecurrings.length === 0 && (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/20 bg-primary/[0.035] py-16 text-center">
-          <Repeat className="mb-3 h-10 w-10 text-muted-foreground/50" />
-          <p className="text-sm font-medium">No recurring templates yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Create one to automatically log regular income or expenses.
-          </p>
-          <button
-            onClick={handleNew}
-            disabled={!canWrite}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Create first template
-          </button>
-        </div>
-      )}
-
-      {visibleRecurrings.length > 0 && (
-        <div className="mf-card divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-          {visibleRecurrings.map((item) => (
-            <div
-              key={item.id}
-              className={cn(
-                "flex items-center justify-between gap-4 px-4 py-4 transition-colors hover:bg-primary/[0.03]",
-                !item.isActive && "opacity-50",
-              )}
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                      item.type === "income"
-                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                        : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
-                    )}
-                  >
-                    {item.type}
-                  </span>
-                  <span className="text-sm font-semibold">
-                    {Number(item.amount).toLocaleString("id-ID", {
-                      style: "currency",
-                      currency: activeAccount?.currency ?? "IDR",
-                      maximumFractionDigits: 0,
-                    })}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {FREQ_LABELS[item.frequency]}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span>Category: {getCategoryName(item.categoryId)}</span>
-                  <span>Next: {item.nextRunDate}</span>
-                  {item.endDate && <span>Until: {item.endDate}</span>}
-                  {item.notes && (
-                    <span className="truncate max-w-[200px]">{item.notes}</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  onClick={() => toggleActive(item.id, !item.isActive)}
-                  title={item.isActive ? "Pause" : "Resume"}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  {item.isActive ? (
-                    <PauseCircle className="h-4 w-4" />
-                  ) : (
-                    <PlayCircle className="h-4 w-4" />
-                  )}
-                </button>
-                <button
-                  onClick={() => handleEdit(item)}
-                  title="Edit"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => handleDelete(item.id)}
-                  title="Delete"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-red-500"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
+      {inPocket.length > 0 ? (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <StatTile
+              label="Keluar per bulan"
+              value={fmt(Math.round(perMonth("expense")), { from: ledgerCurrency })}
+              hint="Perkiraan, yang aktif"
+            />
+            <StatTile
+              label="Masuk per bulan"
+              tone="income"
+              value={fmt(Math.round(perMonth("income")), { from: ledgerCurrency })}
+              hint="Perkiraan, yang aktif"
+            />
+          </div>
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <SearchField
+                label="Cari transaksi rutin"
+                placeholder="Cari nama atau kategori"
+                value={query}
+                onChange={setQuery}
+              />
+              <SortSelect value={sort} onChange={setSort} options={SORTS} />
             </div>
+            <ChipRow label="Filter transaksi rutin">
+              {(Object.keys(FILTERS) as Filter[]).map((key) => (
+                <Chip
+                  key={key}
+                  active={filter === key}
+                  count={inPocket.filter(FILTERS[key].test).length}
+                  onClick={() => setFilter(key)}
+                >
+                  {FILTERS[key].label}
+                </Chip>
+              ))}
+            </ChipRow>
+          </div>
+        </>
+      ) : null}
+
+      {loading && !hasLoaded ? (
+        <div role="status" aria-label="Memuat transaksi rutin" className="space-y-2">
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-16" />
           ))}
         </div>
+      ) : inPocket.length === 0 ? (
+        <EmptyState
+          title="Belum ada transaksi rutin"
+          description="Tambahkan gaji, kos, atau langganan sekali saja, lalu catat dengan satu ketukan saat waktunya."
+          action={
+            canWrite ? (
+              <Button onClick={() => openForm(null)}>
+                <Plus className="h-4 w-4" /> Tambah yang pertama
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          title="Tidak ada yang cocok"
+          description="Ubah kata pencarian atau filternya."
+          action={
+            <Button
+              variant="outline"
+              onClick={() => {
+                setQuery("");
+                setFilter("all");
+              }}
+            >
+              Lihat semua
+            </Button>
+          }
+        />
+      ) : (
+        <ListCard label="Daftar transaksi rutin">
+          {visible.map((item) => {
+            const category = getCategory(item.categoryId);
+            const name = nameOf(item);
+            return (
+              <ListRow
+                key={item.id}
+                onOpen={canWrite ? () => openForm(item) : undefined}
+                openLabel={`Ubah ${name}`}
+                muted={!item.isActive}
+                icon={<CategoryIcon category={category} />}
+                title={name}
+                details={
+                  <>
+                    {FREQUENCY_LABELS[item.frequency]} ·{" "}
+                    {!item.isActive
+                      ? "Dijeda"
+                      : item.categoryId
+                        ? relativeDay(item.nextRunDate)
+                        : "Belum bisa dicatat, pilih kategorinya"}
+                    <span className="hidden sm:inline">
+                      {item.isActive && item.categoryId ? ` (${formatDay(item.nextRunDate)})` : ""}
+                      {item.endDate ? ` · sampai ${formatDay(item.endDate)}` : ""}
+                    </span>
+                  </>
+                }
+                value={
+                  <span className={item.type === "income" ? "text-income" : undefined}>
+                    {fmtSigned(Number(item.amount), item.type, ledgerCurrency)}
+                  </span>
+                }
+                actions={
+                  canWrite ? (
+                    <Menu
+                      label={`Aksi untuk ${name}`}
+                      items={[
+                        {
+                          label: "Ubah",
+                          icon: <Pencil className="h-4 w-4" />,
+                          onSelect: () => openForm(item),
+                        },
+                        {
+                          label: item.isActive ? "Jeda" : "Lanjutkan",
+                          icon: item.isActive ? (
+                            <Pause className="h-4 w-4" />
+                          ) : (
+                            <Play className="h-4 w-4" />
+                          ),
+                          onSelect: () =>
+                            void attempt(
+                              () => toggleActive(item.id, !item.isActive),
+                              item.isActive ? `${name} dijeda` : `${name} berjalan lagi`,
+                            ),
+                        },
+                        {
+                          label: "Hapus",
+                          icon: <Trash2 className="h-4 w-4" />,
+                          destructive: true,
+                          onSelect: () => setConfirming(item),
+                        },
+                      ]}
+                    />
+                  ) : undefined
+                }
+              />
+            );
+          })}
+        </ListCard>
       )}
 
-      <RecurringModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        editing={editing}
+      <RecurringModal open={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
+      <ConfirmDialog
+        open={confirming !== null}
+        title="Hapus transaksi rutin?"
+        description={
+          confirming
+            ? `“${nameOf(confirming)}” tidak akan dicatat lagi. Transaksi yang sudah tercatat tetap ada.`
+            : undefined
+        }
+        confirmLabel="Hapus"
+        destructive
+        onConfirm={() => {
+          if (confirming)
+            void attempt(() => deleteRecurring(confirming.id), "Transaksi rutin dihapus");
+        }}
+        onClose={() => setConfirming(null)}
       />
     </div>
   );

@@ -1,10 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Loader2, CheckCircle2 } from "lucide-react";
-import { authApi, ApiError } from "@/lib/api";
-import { BrandMark } from "@/components/shared/Logo";
+import { Loader2 } from "lucide-react";
+import { AuthError, AuthPanel, authLinkClass } from "@/components/auth/AuthPanel";
+import { Field } from "@/components/shared/Field";
+import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
+import { Input } from "@/components/ui/input";
+import { ApiError, authApi } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -12,84 +17,66 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
     setError("");
     setLoading(true);
     try {
       await authApi.forgotPassword(email);
       setSent(true);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Terjadi kesalahan");
+    } catch (reason) {
+      setError(
+        reason instanceof ApiError
+          ? reason.message
+          : "Manifly belum bisa dihubungi. Periksa koneksimu, lalu coba lagi.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  if (sent)
+    return (
+      <AuthPanel
+        title="Cek emailmu"
+        description={`Kalau ${email} terdaftar, tautan untuk membuat kata sandi baru sudah dikirim. Lihat juga folder spam.`}
+      >
+        <Link href="/login" className={cn(buttonVariants({ size: "lg" }), "w-full")}>
+          Kembali ke halaman masuk
+        </Link>
+      </AuthPanel>
+    );
+
   return (
-    <div className="w-full max-w-sm">
-      <div className="flex flex-col items-center gap-2 mb-8">
-        <BrandMark size={52} decorative />
-        <h1 className="text-2xl font-bold">Lupa Password</h1>
-        <p className="text-sm text-muted-foreground text-center">
-          Masukkan email kamu dan kami akan kirim link reset password
-        </p>
-      </div>
-
-      {sent ? (
-        <div className="flex flex-col items-center gap-4 text-center">
-          <CheckCircle2 className="h-12 w-12 text-green-500" />
-          <p className="text-sm text-muted-foreground">
-            Jika email kamu terdaftar, link reset password telah dikirim.
-            Cek inbox (dan folder spam) kamu.
-          </p>
-          <Link
-            href="/login"
-            className="text-sm font-medium text-primary hover:underline"
-          >
-            Kembali ke halaman login
-          </Link>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-1">
-            <label className="text-sm font-medium">Email</label>
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-              placeholder="kamu@email.com"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
-          >
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Kirim Link Reset
-          </button>
-        </form>
-      )}
-
-      {!sent && (
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          Ingat password kamu?{" "}
-          <Link href="/login" className="font-medium text-primary hover:underline">
+    <AuthPanel
+      title="Lupa kata sandi"
+      description="Kami kirim tautan ke emailmu untuk membuat yang baru."
+      footer={
+        <>
+          Sudah ingat?{" "}
+          <Link href="/login" className={authLinkClass}>
             Masuk
           </Link>
-        </p>
-      )}
-    </div>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        {error ? <AuthError>{error}</AuthError> : null}
+        <Field label="Email" htmlFor="forgot-email">
+          <Input
+            id="forgot-email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" disabled={loading}>
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Kirim tautan
+        </Button>
+      </form>
+    </AuthPanel>
   );
 }

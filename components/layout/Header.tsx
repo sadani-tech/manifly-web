@@ -4,26 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, CircleHelp, LogOut, MessageCircle, MessageCircleMore, Settings, UserCircle } from "lucide-react";
-import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { ThemePicker } from "@/components/layout/ThemeToggle";
+import { isActivePath } from "@/components/layout/navIcons";
 import { BrandMark } from "@/components/shared/Logo";
 import { ActivePocketSwitcher } from "@/components/layout/ActivePocketSwitcher";
-import { FINANCIAL_ITEMS, NAV_ITEMS } from "@/lib/constants";
+import { ALL_NAV_ITEMS } from "@/lib/constants";
 import { useAuthStore } from "@/store/authStore";
-import { useTransactionStore } from "@/store/transactionStore";
-import { useCategoryStore } from "@/store/categoryStore";
-import { useAccountStore } from "@/store/accountStore";
+import { clearSessionData } from "@/store/clearSessionData";
 import { apiAssetUrl, whatsappV2Api, type WhatsappStatus } from "@/lib/api";
 import { ContextualHelpDrawer } from "@/components/help/ContextualHelpDrawer";
 import { v2Flags } from "@/lib/featureFlags";
 
+/** Name of the current page; the most specific route wins. */
 function titleForPath(pathname: string): string {
-  if (pathname === "/pockets" || pathname.startsWith("/pockets/")) return "Pocket";
-  if (pathname === "/feedback" || pathname.startsWith("/feedback/")) return "Kritik & Saran";
-  const match = NAV_ITEMS.find(
-    (i) => pathname === i.href || pathname.startsWith(`${i.href}/`),
+  return (
+    ALL_NAV_ITEMS.filter((item) => isActivePath(pathname, item.href)).sort(
+      (a, b) => b.href.length - a.href.length,
+    )[0]?.label ?? "Manifly"
   );
-  const financial = FINANCIAL_ITEMS.find((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
-  return match?.label ?? financial?.label ?? "Manifly";
 }
 
 function getInitials(name: string): string {
@@ -40,9 +38,6 @@ export const Header: React.FC = () => {
   const router = useRouter();
   const title = titleForPath(pathname);
   const { user, logout } = useAuthStore();
-  const clearTx = useTransactionStore((s) => s.clearAll);
-  const clearCat = useCategoryStore((s) => s.clearAll);
-  const clearAccounts = useAccountStore((s) => s.clearAll);
   const [profileOpen, setProfileOpen] = useState(false);
   const [whatsapp, setWhatsapp] = useState<WhatsappStatus | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -80,34 +75,25 @@ export const Header: React.FC = () => {
 
   const handleLogout = () => {
     setProfileOpen(false);
-    clearTx();
-    clearCat();
-    clearAccounts();
+    clearSessionData();
     logout();
     router.replace("/login");
   };
 
   return (
     <>
-    <header className="glass-surface sticky top-0 z-20 flex h-[calc(4.75rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-brand-navy/10 px-4 pt-[env(safe-area-inset-top)] sm:gap-4 sm:px-6 md:px-8 md:pt-0 xl:px-10">
-      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-        <BrandMark size={36} decorative className="md:hidden" />
-        <div className="min-w-0">
-          <p className="hidden text-[10px] font-bold uppercase tracking-[0.18em] text-foreground/45 sm:block">
-            Ruang Manifly
-          </p>
-          <h1 className="truncate text-base font-bold tracking-[-0.02em] sm:text-lg">
-            {title}
-          </h1>
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        {v2Flags.help && <button type="button" onClick={() => setHelpOpen(true)} aria-label={`Buka panduan untuk ${title}`} title="Panduan halaman ini" className="focus-ring flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground"><CircleHelp className="h-4 w-4" /></button>}
-        {v2Flags.whatsappBanner && whatsapp && whatsapp.state !== "channel_unavailable" && <Link href="/settings/whatsapp" aria-label={whatsapp.state === "connected" ? "WhatsApp terhubung" : "WhatsApp belum terhubung"} title={whatsapp.state === "connected" ? "WhatsApp terhubung" : "Hubungkan WhatsApp"} className="focus-ring relative flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent"><MessageCircle className="h-4 w-4" /><span className={`absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-card ${whatsapp.state === "connected" ? "bg-emerald-500" : "bg-amber-500"}`} /></Link>}
+    <header className="glass-surface sticky top-0 z-20 flex h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-border/70 px-4 pt-[env(safe-area-inset-top)] sm:gap-4 sm:px-6 md:h-[4.75rem] md:px-8 md:pt-0 xl:px-10">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <Link href="/dashboard" aria-label="Beranda Manifly" className="focus-ring shrink-0 rounded-xl md:hidden">
+          <BrandMark size={34} decorative />
+        </Link>
         <ActivePocketSwitcher />
-        <ThemeToggle />
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {v2Flags.whatsappBanner && whatsapp && whatsapp.state !== "channel_unavailable" && <Link href="/settings/whatsapp" aria-label={whatsapp.state === "connected" ? "WhatsApp terhubung" : "WhatsApp belum terhubung"} title={whatsapp.state === "connected" ? "WhatsApp terhubung" : "Hubungkan WhatsApp"} className="focus-ring relative hidden h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground sm:flex"><MessageCircle className="h-5 w-5" /><span className={`absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-card ${whatsapp.state === "connected" ? "bg-emerald-500" : "bg-amber-500"}`} /></Link>}
+        {v2Flags.help && <button type="button" onClick={() => setHelpOpen(true)} aria-label={`Buka panduan untuk ${title}`} title="Panduan halaman ini" className="focus-ring flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground"><CircleHelp className="h-5 w-5" /></button>}
         {user && (
-          <div className="relative ml-1 border-l border-border/80 pl-2 sm:pl-3">
+          <div className="relative ml-1">
             <button
               ref={profileButtonRef}
               type="button"
@@ -119,9 +105,9 @@ export const Header: React.FC = () => {
             >
               {user.avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={apiAssetUrl(user.avatarUrl) ?? ""} alt="" className="neo-sticker h-9 w-9 shrink-0 rounded-xl object-cover transition-transform group-hover:-rotate-3 group-hover:scale-105" />
+                <img src={apiAssetUrl(user.avatarUrl) ?? ""} alt="" className="h-9 w-9 shrink-0 rounded-xl object-cover" />
               ) : (
-                <div className="neo-sticker flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-lime text-xs font-black text-brand-navy transition-transform group-hover:-rotate-3 group-hover:scale-105">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-lime text-xs font-black text-brand-navy">
                   {getInitials(user.name)}
                 </div>
               )}
@@ -138,7 +124,7 @@ export const Header: React.FC = () => {
                 ref={profileMenuRef}
                 role="menu"
                 aria-label="Menu profil"
-                className="glass-surface absolute right-0 top-[calc(100%+0.6rem)] z-[100] w-52 rounded-2xl border p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.2)]"
+                className="glass-surface absolute right-0 top-[calc(100%+0.6rem)] z-[100] w-60 rounded-2xl border bg-card p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.2)]"
               >
                 <div className="border-b px-3 py-2.5">
                   <p className="truncate text-sm font-bold">{user.name}</p>
@@ -160,9 +146,12 @@ export const Header: React.FC = () => {
                   onClick={() => setProfileOpen(false)}
                   className="focus-ring flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm hover:bg-muted"
                 >
-                  <Settings className="h-4 w-4" /> Settings
+                  <Settings className="h-4 w-4" /> Pengaturan
                 </Link>
-                {v2Flags.feedback && <Link role="menuitem" href="/feedback" onClick={() => setProfileOpen(false)} className="focus-ring flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm hover:bg-muted"><MessageCircleMore className="h-4 w-4" /> Kritik & Saran</Link>}
+                {v2Flags.feedback && <Link role="menuitem" href="/feedback" onClick={() => setProfileOpen(false)} className="focus-ring flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm hover:bg-muted"><MessageCircleMore className="h-4 w-4" /> Kritik & saran</Link>}
+                <div className="my-1.5 border-y border-border/70 px-1 py-2">
+                  <ThemePicker />
+                </div>
                 <button
                   type="button"
                   role="menuitem"

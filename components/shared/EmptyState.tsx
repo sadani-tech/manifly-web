@@ -19,8 +19,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => (
   <div
     className={cn(
-      "relative flex flex-col items-center justify-center overflow-hidden px-6 py-12 text-center",
-      "rounded-2xl border border-dashed border-primary/20 bg-gradient-to-b from-primary/[0.055] to-muted/20",
+      "relative flex flex-col items-center justify-center overflow-hidden px-6 py-10 text-center",
+      "rounded-2xl border border-dashed border-border bg-card/50",
       className,
     )}
   >

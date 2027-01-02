@@ -2,703 +2,522 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRightLeft, Pencil, Plus, Users, WalletCards } from "lucide-react";
+import {
+  Archive,
+  ArrowRight,
+  ArrowRightLeft,
+  Check,
+  LogOut,
+  MailOpen,
+  Pencil,
+  Plus,
+  Scale,
+  Users,
+} from "lucide-react";
+import { BalanceForm } from "@/components/pockets/BalanceForm";
+import { PocketForm } from "@/components/pockets/PocketForm";
+import { SharePanel } from "@/components/pockets/SharePanel";
+import { TransferForm } from "@/components/pockets/TransferForm";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { SearchField, SortSelect } from "@/components/shared/ListControls";
+import { ListCard, ListRow } from "@/components/shared/ListRow";
+import { Modal } from "@/components/shared/Modal";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { StatTile } from "@/components/shared/StatTile";
+import { Button } from "@/components/ui/button";
+import { Menu, type MenuItem } from "@/components/ui/menu";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   accountsApi,
   membershipApi,
   transfersApi,
-  type AccountType,
   type ApiAccount,
-  type ApiAccountShare,
   type ApiTransfer,
   type EffectiveEntitlement,
 } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { formatDay, matchesQuery, relativeDay } from "@/lib/listing";
+import { pocketBalance, pocketMoney, POCKET_TYPES, ROLE_LABELS } from "@/lib/pockets";
+import { cn } from "@/lib/utils";
 import { useAccountStore } from "@/store/accountStore";
+import { showToast } from "@/store/toastStore";
+import { useTransactionStore } from "@/store/transactionStore";
 
-const fmt = (value: number, currency = "IDR") =>
-  new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 2,
-  }).format(value);
+type Sort = "default" | "balance" | "activity" | "name";
+type Dialog =
+  | { kind: "create" | "transfer"; pocket?: ApiAccount }
+  | { kind: "edit" | "balance" | "share" | "archive" | "leave"; pocket: ApiAccount };
 
-function AccountCard({
-  account,
-  reload,
-}: {
-  account: ApiAccount;
-  reload: () => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [shares, setShares] = useState<ApiAccountShare[]>([]);
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"viewer" | "contributor">("contributor");
-  const [adjustment, setAdjustment] = useState("");
-  const [reason, setReason] = useState("");
-  const [message, setMessage] = useState("");
-  const [editName, setEditName] = useState(account.name);
-  const [editType, setEditType] = useState<AccountType>(account.type);
-  const [editCurrency, setEditCurrency] = useState(account.currency);
+const SORTS: ReadonlyArray<{ value: Sort; label: string }> = [
+  { value: "default", label: "Pocket utama dulu" },
+  { value: "balance", label: "Saldo terbesar" },
+  { value: "activity", label: "Terakhir dipakai" },
+  { value: "name", label: "Nama A–Z" },
+];
 
-  const loadShares = useCallback(async () => {
-    if (account.ownership !== "owned") return;
-    try {
-      setShares(await accountsApi.getShares(account.id));
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Gagal memuat akses account.",
-      );
-    }
-  }, [account.id, account.ownership]);
+const COMPARE: Record<Sort, (a: ApiAccount, b: ApiAccount) => number> = {
+  default: (a, b) =>
+    Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name, "id"),
+  balance: (a, b) => b.balance - a.balance,
+  activity: (a, b) => (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? ""),
+  name: (a, b) => a.name.localeCompare(b.name, "id"),
+};
 
-  useEffect(() => {
-    if (open) void loadShares();
-  }, [open, loadShares]);
+// With fewer pockets than this, all of them are in view already.
+const CONTROLS_FROM = 4;
+const TRANSFERS_SHOWN = 5;
 
-  return (
-    <article className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-bold">{account.name}</h3>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase">
-              {account.ownership === "owned" ? "Milik saya" : "Shared"}
-            </span>
-            {account.isDefault && (
-              <span className="rounded-full bg-brand-lime px-2 py-0.5 text-[10px] font-bold text-brand-navy">
-                Default
-              </span>
-            )}
-            {account.readOnly && (
-              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700">
-                Read-only
-              </span>
-            )}
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {account.type.replace("_", " ")} · {account.currency}
-            {account.ownership === "shared"
-              ? ` · Owner: ${account.owner?.name ?? "-"} · ${account.role}`
-              : ""}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Aktivitas terakhir:{" "}
-            {account.lastActivityAt ?? "belum ada transaksi"}
-          </p>
-          {account.restrictionGraceEndsAt && !account.restrictedAt ? (
-            <p className="mt-1 text-xs text-amber-700">
-              Masa pilih hingga{" "}
-              {new Date(account.restrictionGraceEndsAt).toLocaleDateString(
-                "id-ID",
-              )}
-            </p>
-          ) : null}
-        </div>
-        <p className="text-right text-lg font-black">
-          {fmt(account.balance, account.currency)}
-        </p>
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-2">
-        {account.ownership === "owned" ? (
-          <>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setOpen((value) => !value)}
-            >
-              <Pencil className="h-4 w-4" /> Kelola
-            </Button>
-            {!account.isDefault && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={async () => {
-                  await accountsApi.archive(account.id);
-                  await reload();
-                }}
-              >
-                Arsipkan
-              </Button>
-            )}
-          </>
-        ) : (
-          account.shareId && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={async () => {
-                await accountsApi.leave(account.shareId!);
-                await reload();
-              }}
-            >
-              Tinggalkan
-            </Button>
-          )
-        )}
-      </div>
-
-      {open && account.ownership === "owned" && (
-        <div className="mt-4 grid gap-4 border-t border-border pt-4 lg:grid-cols-3">
-          <div className="space-y-3">
-            <p className="text-sm font-semibold">Detail account</p>
-            <Input
-              value={editName}
-              onChange={(event) => setEditName(event.target.value)}
-            />
-            <Select
-              value={editType}
-              onValueChange={(value) => setEditType(value as AccountType)}
-              options={["cash", "bank", "e_wallet", "credit_card", "other"].map(
-                (value) => ({ value, label: value.replace("_", " ") }),
-              )}
-            />
-            <Select
-              value={editCurrency}
-              onValueChange={setEditCurrency}
-              options={["IDR", "USD", "EUR", "SGD", "MYR", "JPY", "GBP"].map(
-                (value) => ({ value, label: value }),
-              )}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!editName.trim()}
-              onClick={async () => {
-                await accountsApi.update(account.id, {
-                  name: editName.trim(),
-                  type: editType,
-                  currency: editCurrency,
-                });
-                setMessage(
-                  "Detail account diperbarui. Opening balance hanya dapat dikoreksi melalui adjustment.",
-                );
-                await reload();
-              }}
-            >
-              Simpan detail
-            </Button>
-          </div>
-          <div className="space-y-3">
-            <p className="text-sm font-semibold">Undang melalui email</p>
-            <Input
-              type="email"
-              placeholder="user@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            <Select
-              value={role}
-              onValueChange={(value) => setRole(value as typeof role)}
-              options={[
-                { value: "viewer", label: "Viewer — hanya lihat" },
-                { value: "contributor", label: "Contributor — lihat & catat" },
-              ]}
-            />
-            <Button
-              size="sm"
-              disabled={!email}
-              onClick={async () => {
-                try {
-                  await accountsApi.invite(account.id, email, role);
-                  setEmail("");
-                  setMessage("Undangan email dikirim.");
-                  await loadShares();
-                } catch (error) {
-                  setMessage(
-                    error instanceof Error
-                      ? error.message
-                      : "Gagal mengundang.",
-                  );
-                }
-              }}
-            >
-              Kirim undangan
-            </Button>
-            {shares.length > 0 && (
-              <ul className="space-y-2 text-xs">
-                {shares
-                  .filter((share) => share.status !== "revoked")
-                  .map((share) => (
-                    <li
-                      key={share.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2"
-                    >
-                      <span>
-                        {share.member?.name ?? share.invitedEmail}
-                        <br />
-                        <span className="text-muted-foreground">
-                          {share.status}
-                        </span>
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <Select
-                          value={share.role}
-                          onValueChange={async (nextRole) => {
-                            await accountsApi.updateShare(
-                              account.id,
-                              share.id,
-                              nextRole as "viewer" | "contributor",
-                            );
-                            await loadShares();
-                          }}
-                          options={[
-                            { value: "viewer", label: "Viewer" },
-                            { value: "contributor", label: "Contributor" },
-                          ]}
-                        />
-                        <button
-                          className="text-destructive"
-                          onClick={async () => {
-                            await accountsApi.revokeShare(account.id, share.id);
-                            await loadShares();
-                          }}
-                        >
-                          Cabut
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-              </ul>
-            )}
-          </div>
-          <div className="space-y-3">
-            <p className="text-sm font-semibold">Koreksi saldo</p>
-            <Input
-              type="number"
-              placeholder="Nilai + / -"
-              value={adjustment}
-              onChange={(event) => setAdjustment(event.target.value)}
-            />
-            <Input
-              placeholder="Alasan koreksi"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!adjustment || reason.length < 3}
-              onClick={async () => {
-                await accountsApi.adjust(
-                  account.id,
-                  Number(adjustment),
-                  reason,
-                );
-                setAdjustment("");
-                setReason("");
-                setMessage("Adjustment tersimpan.");
-                await reload();
-              }}
-            >
-              Simpan adjustment
-            </Button>
-          </div>
-          {message && (
-            <p className="text-xs text-muted-foreground lg:col-span-3">
-              {message}
-            </p>
-          )}
-        </div>
-      )}
-    </article>
-  );
-}
-
-export default function AccountsPage() {
+export default function PocketsPage() {
   const refreshActiveContext = useAccountStore((state) => state.fetchAccounts);
   const activeAccountId = useAccountStore((state) => state.activeAccountId);
-  const [accounts, setAccounts] = useState<ApiAccount[]>([]);
+  const setActiveAccount = useAccountStore((state) => state.setActiveAccount);
+  const fetchTransactions = useTransactionStore((state) => state.fetchTransactions);
+
+  const [pockets, setPockets] = useState<ApiAccount[] | null>(null);
   const [transfers, setTransfers] = useState<ApiTransfer[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
-  const [accountLimit, setAccountLimit] = useState<EffectiveEntitlement | null>(
-    null,
-  );
-  const [accountForm, setAccountForm] = useState({
-    name: "",
-    type: "bank" as AccountType,
-    currency: "IDR",
-    openingBalance: "0",
-  });
-  const [transferForm, setTransferForm] = useState({
-    sourceAccountId: "",
-    destinationAccountId: "",
-    amount: "",
-    destinationAmount: "",
-    exchangeRate: "",
-    date: new Date().toISOString().slice(0, 10),
-    notes: "",
-  });
+  const [showAllTransfers, setShowAllTransfers] = useState(false);
+  const [limit, setLimit] = useState<EffectiveEntitlement | null>(null);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("default");
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const close = () => setDialog(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       const [accountRows, transferRows] = await Promise.all([
         accountsApi.getAll(),
         transfersApi.getAll(),
       ]);
-      setAccounts(accountRows);
+      setPockets(accountRows);
       setTransfers(transferRows);
       await refreshActiveContext();
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Gagal memuat accounts.",
-      );
-    } finally {
-      setLoading(false);
+      setPockets((current) => current ?? []);
+      showToast(error instanceof Error ? error.message : "Pocket belum bisa dimuat", {
+        error: true,
+      });
     }
   }, [refreshActiveContext]);
+
   useEffect(() => {
     void load();
-  }, [load]);
-  useEffect(() => {
     void membershipApi
       .entitlements()
-      .then((snapshot) =>
-        setAccountLimit(snapshot.entitlements["accounts.owned_active"] ?? null),
-      )
+      .then((snapshot) => setLimit(snapshot.entitlements["accounts.owned_active"] ?? null))
       .catch(() => undefined);
-  }, []);
+  }, [load]);
+
   const owned = useMemo(
     () =>
-      accounts.filter(
-        (account) => account.ownership === "owned" && !account.archivedAt,
+      (pockets ?? []).filter(
+        (pocket) => pocket.ownership === "owned" && !pocket.archivedAt,
       ),
-    [accounts],
+    [pockets],
   );
   const shared = useMemo(
-    () => accounts.filter((account) => account.ownership === "shared"),
-    [accounts],
+    () => (pockets ?? []).filter((pocket) => pocket.ownership === "shared"),
+    [pockets],
   );
+  const arrange = (rows: ApiAccount[]) =>
+    rows
+      .filter((pocket) =>
+        matchesQuery(query, [
+          pocket.name,
+          POCKET_TYPES[pocket.type].label,
+          pocket.currency,
+          pocket.owner?.name,
+        ]),
+      )
+      .sort(COMPARE[sort]);
+
   const totals = useMemo(() => {
-    const values = new Map<string, { assets: number; liabilities: number }>();
-    for (const account of owned) {
-      const current = values.get(account.currency) ?? {
-        assets: 0,
-        liabilities: 0,
-      };
-      if (account.type === "credit_card")
-        current.liabilities += Math.abs(account.balance);
-      else current.assets += account.balance;
-      values.set(account.currency, current);
+    const byCurrency = new Map<string, { assets: number; bills: number }>();
+    for (const pocket of owned) {
+      const total = byCurrency.get(pocket.currency) ?? { assets: 0, bills: 0 };
+      if (pocket.type === "credit_card") total.bills += Math.abs(pocket.balance);
+      else total.assets += pocket.balance;
+      byCurrency.set(pocket.currency, total);
     }
-    return [...values.entries()];
+    return [...byCurrency.entries()];
   }, [owned]);
-  const sourceAccount = owned.find(
-    (account) => account.id === transferForm.sourceAccountId,
-  );
-  const destinationAccount = owned.find(
-    (account) => account.id === transferForm.destinationAccountId,
-  );
-  const crossCurrency =
-    !!sourceAccount &&
-    !!destinationAccount &&
-    sourceAccount.currency !== destinationAccount.currency;
-  useEffect(() => {
-    if (owned.some((account) => account.id === activeAccountId)) {
-      setTransferForm((current) => ({
-        ...current,
-        sourceAccountId: activeAccountId ?? "",
-      }));
+
+  const activate = async (pocket: ApiAccount) => {
+    if (pocket.id === activeAccountId) return;
+    try {
+      await setActiveAccount(pocket.id);
+      showToast(`Pocket aktif: ${pocket.name}`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal mengganti pocket", {
+        error: true,
+      });
     }
-  }, [activeAccountId, owned]);
+  };
+
+  /** Close the dialog, then refresh everything the change touched. */
+  const finish = async (message: string, affectsTransactions = false) => {
+    close();
+    showToast(message);
+    await Promise.all([load(), affectsTransactions ? fetchTransactions() : undefined]);
+  };
+
+  const attempt = async (task: () => Promise<unknown>, message: string) => {
+    try {
+      await task();
+      await finish(message);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Perubahan gagal", { error: true });
+    }
+  };
+
+  const menuFor = (pocket: ApiAccount): MenuItem[] => {
+    const use: MenuItem[] =
+      pocket.id === activeAccountId
+        ? []
+        : [
+            {
+              label: "Jadikan aktif",
+              icon: <Check className="h-4 w-4" />,
+              onSelect: () => void activate(pocket),
+            },
+          ];
+    if (pocket.ownership === "shared")
+      return [
+        ...use,
+        ...(pocket.shareId
+          ? [
+              {
+                label: "Tinggalkan pocket",
+                icon: <LogOut className="h-4 w-4" />,
+                destructive: true,
+                onSelect: () => setDialog({ kind: "leave", pocket }),
+              },
+            ]
+          : []),
+      ];
+    return [
+      ...use,
+      {
+        label: "Transfer dari sini",
+        icon: <ArrowRightLeft className="h-4 w-4" />,
+        disabled: owned.length < 2,
+        onSelect: () => setDialog({ kind: "transfer", pocket }),
+      },
+      {
+        label: "Koreksi saldo",
+        icon: <Scale className="h-4 w-4" />,
+        onSelect: () => setDialog({ kind: "balance", pocket }),
+      },
+      {
+        label: "Bagikan",
+        icon: <Users className="h-4 w-4" />,
+        onSelect: () => setDialog({ kind: "share", pocket }),
+      },
+      {
+        label: "Ubah detail",
+        icon: <Pencil className="h-4 w-4" />,
+        onSelect: () => setDialog({ kind: "edit", pocket }),
+      },
+      ...(pocket.isDefault
+        ? []
+        : [
+            {
+              label: "Arsipkan",
+              icon: <Archive className="h-4 w-4" />,
+              destructive: true,
+              onSelect: () => setDialog({ kind: "archive" as const, pocket }),
+            },
+          ]),
+    ];
+  };
+
+  const renderPocket = (pocket: ApiAccount) => {
+    const { icon: Icon, label } = POCKET_TYPES[pocket.type];
+    const active = pocket.id === activeAccountId;
+    return (
+      <ListRow
+        key={pocket.id}
+        className={cn(
+          "rounded-2xl border bg-card",
+          active ? "border-foreground/70" : "border-border",
+        )}
+        onOpen={active || pocket.archivedAt ? undefined : () => void activate(pocket)}
+        openLabel={`Jadikan ${pocket.name} pocket aktif`}
+        icon={
+          <span
+            aria-hidden
+            className={cn(
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+              active ? "bg-brand-lime text-brand-navy" : "bg-muted text-foreground",
+            )}
+          >
+            <Icon className="h-[1.1rem] w-[1.1rem]" />
+          </span>
+        }
+        title={pocket.name}
+        details={
+          <>
+            {[
+              active ? "Sedang dipakai" : null,
+              pocket.isDefault ? "Utama" : null,
+              label,
+              pocket.currency === "IDR" ? null : pocket.currency,
+              pocket.ownership === "shared"
+                ? `milik ${pocket.owner?.name ?? "orang lain"}, ${ROLE_LABELS[pocket.role]}`
+                : null,
+              pocket.readOnly ? "hanya lihat" : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            <span className="hidden sm:inline">
+              {" · "}
+              {pocket.lastActivityAt
+                ? `terakhir ${relativeDay(pocket.lastActivityAt).toLowerCase()}`
+                : "belum ada transaksi"}
+            </span>
+            {pocket.restrictionGraceEndsAt && !pocket.restrictedAt ? (
+              <span className="block font-semibold text-amber-700 dark:text-amber-400">
+                Pilih pocket yang dipertahankan sebelum{" "}
+                {formatDay(pocket.restrictionGraceEndsAt)}
+              </span>
+            ) : null}
+          </>
+        }
+        value={
+          <>
+            {pocket.type === "credit_card" ? (
+              <span className="block text-xs font-medium text-muted-foreground">Tagihan</span>
+            ) : null}
+            <span className={cn(pocket.type !== "credit_card" && pocket.balance < 0 && "text-destructive")}>
+              {pocketBalance(pocket)}
+            </span>
+          </>
+        }
+        actions={<Menu label={`Aksi untuk ${pocket.name}`} items={menuFor(pocket)} />}
+      />
+    );
+  };
+
+  const limitReached = limit?.upgradeRequired ?? false;
+  const shownOwned = arrange(owned);
+  const shownShared = arrange(shared);
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-widest text-kicker">
-            Tempat uangmu
-          </p>
-          <h2 className="mt-1 text-3xl font-black">Pocket</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Pisahkan saldo, pindahkan uang, dan kelola bersama orang tepercaya.
-          </p>
-        </div>
-        <Link href="/accounts/invitations">
-          <Button variant="outline">
-            <Users className="h-4 w-4" /> Undangan
-          </Button>
-        </Link>
-      </div>
-
-      {!!totals.length && (
-        <section className="grid gap-3 sm:grid-cols-2">
-          {totals.map(([currency, total]) => (
-            <div key={currency} className="rounded-2xl border bg-card p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                Ringkasan {currency}
-              </p>
-              <div className="mt-2 flex justify-between gap-4">
-                <span>
-                  Aset kas{" "}
-                  <strong className="block">
-                    {fmt(total.assets, currency)}
-                  </strong>
-                </span>
-                <span className="text-right">
-                  Liability{" "}
-                  <strong className="block">
-                    {fmt(total.liabilities, currency)}
-                  </strong>
-                </span>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section className="grid gap-4 rounded-2xl border border-border bg-card p-5 md:grid-cols-5">
-        <div className="md:col-span-5">
-          <h3 className="font-bold">
-            <Plus className="mr-2 inline h-4 w-4" />
-            Buat account
-          </h3>
-        </div>
-        <Input
-          placeholder="Nama account"
-          value={accountForm.name}
-          onChange={(event) =>
-            setAccountForm({ ...accountForm, name: event.target.value })
-          }
-        />
-        <Select
-          value={accountForm.type}
-          onValueChange={(type) =>
-            setAccountForm({ ...accountForm, type: type as AccountType })
-          }
-          options={["cash", "bank", "e_wallet", "credit_card", "other"].map(
-            (value) => ({ value, label: value.replace("_", " ") }),
-          )}
-        />
-        <Select
-          value={accountForm.currency}
-          onValueChange={(currency) =>
-            setAccountForm({ ...accountForm, currency })
-          }
-          options={["IDR", "USD", "EUR", "SGD", "MYR", "JPY", "GBP"].map(
-            (value) => ({ value, label: value }),
-          )}
-        />
-        <Input
-          type="number"
-          placeholder="Opening balance"
-          value={accountForm.openingBalance}
-          onChange={(event) =>
-            setAccountForm({
-              ...accountForm,
-              openingBalance: event.target.value,
-            })
-          }
-        />
-        <Button
-          disabled={!accountForm.name || accountLimit?.upgradeRequired}
-          onClick={async () => {
-            await accountsApi.create({
-              name: accountForm.name,
-              type: accountForm.type,
-              currency: accountForm.currency,
-              openingBalance: Number(accountForm.openingBalance),
-            });
-            setAccountForm({
-              name: "",
-              type: "bank",
-              currency: "IDR",
-              openingBalance: "0",
-            });
-            await load();
-          }}
-        >
-          <WalletCards className="h-4 w-4" /> Tambah
-        </Button>
-        {accountLimit?.upgradeRequired ? (
-          <p className="text-sm text-amber-700 md:col-span-5">
-            Batas pocket tercapai ({accountLimit.usage}/{accountLimit.limit}).
-            Pocket di atas limit tetap terbaca dan dapat ditransfer untuk
-            konsolidasi.{" "}
-            <Link
-              className="font-semibold underline"
-              href="/settings/membership"
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        kicker="Tempat uangmu"
+        title="Pocket"
+        description="Pisahkan saldo, pindahkan uang, dan kelola bersama orang tepercaya."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              disabled={owned.length < 2}
+              title={owned.length < 2 ? "Perlu minimal dua pocket" : undefined}
+              onClick={() => setDialog({ kind: "transfer" })}
             >
-              Lihat Membership
-            </Link>
-          </p>
-        ) : null}
-      </section>
+              <ArrowRightLeft className="h-4 w-4" />
+              Transfer
+            </Button>
+            <Button disabled={limitReached} onClick={() => setDialog({ kind: "create" })}>
+              <Plus className="h-4 w-4" /> Tambah
+            </Button>
+          </>
+        }
+      />
 
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat account…</p>
+      {limitReached ? (
+        <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-sm">
+          Batas pocket tercapai ({limit?.usage}/{limit?.limit}). Pocket yang ada tetap bisa
+          dibaca dan ditransfer.{" "}
+          <Link className="font-semibold underline underline-offset-4" href="/settings/membership">
+            Lihat membership
+          </Link>
+        </p>
+      ) : null}
+
+      {totals.map(([currency, total]) => (
+        <div key={currency} className="grid grid-cols-2 gap-3">
+          <StatTile
+            label={totals.length > 1 ? `Total saldo ${currency}` : "Total saldo"}
+            value={pocketMoney(total.assets, currency)}
+          />
+          <StatTile label="Tagihan kartu kredit" value={pocketMoney(total.bills, currency)} />
+        </div>
+      ))}
+
+      {owned.length + shared.length >= CONTROLS_FROM ? (
+        <div className="flex items-center gap-2">
+          <SearchField
+            label="Cari pocket"
+            placeholder="Cari nama atau jenis"
+            value={query}
+            onChange={setQuery}
+          />
+          <SortSelect value={sort} onChange={setSort} options={SORTS} />
+        </div>
+      ) : null}
+
+      {pockets === null ? (
+        <div role="status" aria-label="Memuat pocket" className="space-y-2">
+          {[0, 1].map((key) => (
+            <Skeleton key={key} className="h-16" />
+          ))}
+        </div>
       ) : (
-        <div className="space-y-7">
-          <section>
-            <h3 className="mb-3 text-lg font-black">Account Saya</h3>
-            <div className="grid gap-4 lg:grid-cols-2">
-              {owned.map((account) => (
-                <AccountCard key={account.id} account={account} reload={load} />
-              ))}
-            </div>
-          </section>
-          <section>
-            <h3 className="mb-3 text-lg font-black">Dibagikan ke Saya</h3>
-            {shared.length ? (
-              <div className="grid gap-4 lg:grid-cols-2">
-                {shared.map((account) => (
-                  <AccountCard
-                    key={account.id}
-                    account={account}
-                    reload={load}
-                  />
-                ))}
-              </div>
+        <>
+          <section aria-label="Pocket milikmu">
+            <h2 className="mb-2 text-lg font-bold">Milikmu</h2>
+            {shownOwned.length > 0 ? (
+              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:gap-3 lg:grid-cols-2">{shownOwned.map(renderPocket)}</ul>
             ) : (
-              <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-                Belum ada account yang dibagikan kepadamu.
+              <p className="text-sm text-muted-foreground">
+                {query ? `Tidak ada pocket “${query}”.` : "Belum ada pocket."}
               </p>
             )}
           </section>
-        </div>
+
+          <section aria-label="Pocket bersama">
+            <div className="mb-2 flex min-h-9 items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Dibagikan ke kamu</h2>
+              <Link
+                href="/accounts/invitations"
+                className="focus-ring -mr-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-muted-foreground hover:text-foreground"
+              >
+                <MailOpen className="h-4 w-4" /> Undangan
+              </Link>
+            </div>
+            {shownShared.length > 0 ? (
+              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:gap-3 lg:grid-cols-2">
+                {shownShared.map(renderPocket)}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {query
+                  ? `Tidak ada pocket “${query}”.`
+                  : "Belum ada. Pocket yang dibagikan orang lain akan muncul di sini."}
+              </p>
+            )}
+          </section>
+        </>
       )}
 
-      <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
-        <h3 className="font-bold">
-          <ArrowRightLeft className="mr-2 inline h-4 w-4" />
-          Transfer antar-account
-        </h3>
-        <div className="grid gap-3 md:grid-cols-5">
-          <Select
-            value={transferForm.sourceAccountId}
-            onValueChange={(value) =>
-              setTransferForm({ ...transferForm, sourceAccountId: value })
-            }
-            placeholder="Dari"
-            options={owned.map((account) => ({
-              value: account.id,
-              label: account.name,
-            }))}
-          />
-          <Select
-            value={transferForm.destinationAccountId}
-            onValueChange={(value) =>
-              setTransferForm({ ...transferForm, destinationAccountId: value })
-            }
-            placeholder="Ke"
-            options={owned.map((account) => ({
-              value: account.id,
-              label: account.name,
-            }))}
-          />
-          <Input
-            type="number"
-            placeholder="Nominal"
-            value={transferForm.amount}
-            onChange={(event) =>
-              setTransferForm({ ...transferForm, amount: event.target.value })
-            }
-          />
-          <Input
-            type="date"
-            value={transferForm.date}
-            onChange={(event) =>
-              setTransferForm({ ...transferForm, date: event.target.value })
-            }
-          />
-          <Button
-            disabled={
-              !transferForm.sourceAccountId ||
-              !transferForm.destinationAccountId ||
-              !transferForm.amount ||
-              (crossCurrency &&
-                (!transferForm.destinationAmount || !transferForm.exchangeRate))
-            }
-            onClick={async () => {
-              await transfersApi.create({
-                sourceAccountId: transferForm.sourceAccountId,
-                destinationAccountId: transferForm.destinationAccountId,
-                sourceAmount: Number(transferForm.amount),
-                destinationAmount: crossCurrency
-                  ? Number(transferForm.destinationAmount)
-                  : Number(transferForm.amount),
-                exchangeRate: crossCurrency
-                  ? Number(transferForm.exchangeRate)
-                  : 1,
-                date: transferForm.date,
-                notes: transferForm.notes || null,
-                idempotencyKey: crypto.randomUUID(),
-              });
-              setTransferForm({
-                sourceAccountId: "",
-                destinationAccountId: "",
-                amount: "",
-                destinationAmount: "",
-                exchangeRate: "",
-                date: new Date().toISOString().slice(0, 10),
-                notes: "",
-              });
-              setMessage("Transfer berhasil dicatat.");
-              await load();
+      {transfers.length > 0 ? (
+        <section aria-label="Riwayat transfer">
+          <h2 className="mb-2 text-lg font-bold">Transfer terakhir</h2>
+          <ListCard>
+            {transfers
+              .slice(0, showAllTransfers ? undefined : TRANSFERS_SHOWN)
+              .map((transfer) => (
+                <ListRow
+                  key={transfer.id}
+                  title={
+                    <>
+                      {transfer.sourceAccount?.name}{" "}
+                      <ArrowRight className="-mt-0.5 inline h-3.5 w-3.5 text-muted-foreground" aria-label="ke" />{" "}
+                      {transfer.destinationAccount?.name}
+                    </>
+                  }
+                  details={[formatDay(transfer.date), transfer.notes].filter(Boolean).join(" · ")}
+                  value={pocketMoney(transfer.sourceAmount, transfer.sourceAccount?.currency)}
+                />
+              ))}
+          </ListCard>
+          {transfers.length > TRANSFERS_SHOWN ? (
+            <Button
+              variant="ghost"
+              className="mt-2 w-full"
+              onClick={() => setShowAllTransfers((current) => !current)}
+            >
+              {showAllTransfers ? "Tampilkan lebih sedikit" : `Lihat semua ${transfers.length} transfer`}
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
+
+      <Modal open={dialog?.kind === "create"} onClose={close} title="Pocket baru">
+        <PocketForm
+          onSubmit={async (values) => {
+            await accountsApi.create(values);
+            await finish(`Pocket ${values.name} dibuat`);
+          }}
+          onCancel={close}
+        />
+      </Modal>
+      <Modal open={dialog?.kind === "edit"} onClose={close} title="Ubah detail pocket">
+        {dialog?.kind === "edit" ? (
+          <PocketForm
+            initial={dialog.pocket}
+            onSubmit={async ({ name, type, currency }) => {
+              await accountsApi.update(dialog.pocket.id, { name, type, currency });
+              await finish("Perubahan tersimpan");
             }}
-          >
-            Transfer
-          </Button>
-        </div>
-        {crossCurrency && (
-          <div className="grid gap-3 rounded-xl bg-muted p-3 sm:grid-cols-2">
-            <Input
-              type="number"
-              placeholder={`Nominal diterima (${destinationAccount?.currency})`}
-              value={transferForm.destinationAmount}
-              onChange={(event) =>
-                setTransferForm({
-                  ...transferForm,
-                  destinationAmount: event.target.value,
-                })
-              }
-            />
-            <Input
-              type="number"
-              placeholder={`Kurs 1 ${sourceAccount?.currency} ke ${destinationAccount?.currency}`}
-              value={transferForm.exchangeRate}
-              onChange={(event) =>
-                setTransferForm({
-                  ...transferForm,
-                  exchangeRate: event.target.value,
-                })
-              }
-            />
-            <p className="text-xs text-muted-foreground sm:col-span-2">
-              Konfirmasi nominal asal, nominal tujuan, dan kurs. Ketiganya
-              disimpan bersama transfer.
-            </p>
-          </div>
-        )}
-        {message && <p className="text-sm text-muted-foreground">{message}</p>}
-        {transfers.length > 0 && (
-          <div className="space-y-2">
-            {transfers.slice(0, 8).map((transfer) => (
-              <div
-                key={transfer.id}
-                className="flex items-center justify-between rounded-xl bg-muted p-3 text-sm"
-              >
-                <span>
-                  {transfer.sourceAccount?.name} →{" "}
-                  {transfer.destinationAccount?.name}
-                  <br />
-                  <span className="text-xs text-muted-foreground">
-                    {transfer.date}
-                  </span>
-                </span>
-                <span className="font-semibold">
-                  {fmt(transfer.sourceAmount, transfer.sourceAccount?.currency)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+            onCancel={close}
+          />
+        ) : null}
+      </Modal>
+      <Modal
+        open={dialog?.kind === "balance"}
+        onClose={close}
+        title="Koreksi saldo"
+        description={dialog?.pocket?.name}
+      >
+        {dialog?.kind === "balance" ? (
+          <BalanceForm
+            pocket={dialog.pocket}
+            onSubmit={async (difference, reason) => {
+              await accountsApi.adjust(dialog.pocket.id, difference, reason);
+              await finish("Saldo dikoreksi", true);
+            }}
+            onCancel={close}
+          />
+        ) : null}
+      </Modal>
+      <Modal open={dialog?.kind === "transfer"} onClose={close} title="Transfer antar-pocket">
+        {dialog?.kind === "transfer" ? (
+          <TransferForm
+            pockets={owned}
+            initialSourceId={
+              dialog.pocket?.id ??
+              owned.find((pocket) => pocket.id === activeAccountId)?.id
+            }
+            onDone={() => finish("Transfer tercatat", true)}
+            onCancel={close}
+          />
+        ) : null}
+      </Modal>
+      <Modal
+        open={dialog?.kind === "share"}
+        onClose={close}
+        title="Bagikan pocket"
+        description={dialog?.pocket?.name}
+      >
+        {dialog?.kind === "share" ? <SharePanel pocket={dialog.pocket} /> : null}
+      </Modal>
+      <ConfirmDialog
+        open={dialog?.kind === "archive"}
+        title={`Arsipkan ${dialog?.pocket?.name ?? "pocket"}?`}
+        description="Pocket disembunyikan dan tidak bisa dipakai mencatat lagi. Transaksinya tetap tersimpan."
+        confirmLabel="Arsipkan"
+        destructive
+        onConfirm={() => {
+          if (dialog?.kind === "archive")
+            void attempt(() => accountsApi.archive(dialog.pocket.id), "Pocket diarsipkan");
+        }}
+        onClose={close}
+      />
+      <ConfirmDialog
+        open={dialog?.kind === "leave"}
+        title={`Tinggalkan ${dialog?.pocket?.name ?? "pocket"}?`}
+        description="Kamu tidak bisa melihatnya lagi kecuali diundang kembali."
+        confirmLabel="Tinggalkan"
+        destructive
+        onConfirm={() => {
+          if (dialog?.kind === "leave" && dialog.pocket.shareId) {
+            const shareId = dialog.pocket.shareId;
+            void attempt(() => accountsApi.leave(shareId), "Kamu keluar dari pocket");
+          }
+        }}
+        onClose={close}
+      />
     </div>
   );
 }

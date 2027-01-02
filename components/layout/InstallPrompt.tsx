@@ -88,27 +88,27 @@ export const InstallPrompt: React.FC = () => {
   return (
     <div
       role="dialog"
-      aria-label="Install Manifly"
-      className="neo-sticker fixed inset-x-3 z-40 rounded-[1.55rem] bg-brand-navy text-white shadow-[0_16px_42px_rgba(0,0,0,.28)] bottom-[calc(env(safe-area-inset-bottom)+76px)] md:inset-x-auto md:right-6 md:bottom-6 md:max-w-sm"
+      aria-label="Pasang Manifly"
+      className="neo-sticker fixed inset-x-3 z-40 rounded-[1.55rem] bg-brand-navy text-white shadow-[0_16px_42px_rgba(0,0,0,.28)] bottom-[calc(env(safe-area-inset-bottom)+5.75rem)] md:inset-x-auto md:right-6 md:bottom-6 md:max-w-sm"
     >
       <div className="flex items-center gap-3 p-3">
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-lime text-brand-navy">
           <Download className="h-4.5 w-4.5" aria-hidden />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold">Install Manifly</p>
+          <p className="text-sm font-bold">Pasang Manifly di perangkatmu</p>
           <p className="mt-0.5 hidden text-xs text-white/55 sm:block">
-            Add to your home screen for offline access and a full-screen experience.
+            Buka lebih cepat dari layar utama, juga saat sinyal putus.
           </p>
         </div>
         <Button size="sm" onClick={handleInstall} className="touch-manipulation">
-          Install
+          Pasang
         </Button>
         <button
           type="button"
           onClick={handleDismiss}
-          aria-label="Dismiss install prompt"
-          className="flex h-8 w-8 shrink-0 touch-manipulation items-center justify-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+          aria-label="Jangan tampilkan lagi"
+          className="flex h-10 w-10 shrink-0 touch-manipulation items-center justify-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
         >
           <X className="h-4 w-4" aria-hidden />
         </button>

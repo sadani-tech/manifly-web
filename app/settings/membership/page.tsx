@@ -1,64 +1,48 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  BadgePlus,
-  Bot,
-  Check,
-  Clock3,
-  Crown,
-  LockKeyhole,
-  MessageSquare,
-  Mic2,
-  Send,
-  Smartphone,
-  Tags,
-  WalletCards,
-} from "lucide-react";
+import { Check } from "lucide-react";
+import { SectionCard } from "@/components/dashboard/SectionCard";
+import { BillingCheckoutDialog } from "@/components/membership/BillingCheckoutDialog";
+import { BillingLifecyclePanel } from "@/components/membership/BillingLifecyclePanel";
+import { UsageMeter } from "@/components/membership/UsageMeter";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   billingApi,
   membershipApi,
   type BillingStatus,
+  type EffectiveEntitlementsSnapshot,
   type MembershipAddonSummary,
   type MembershipPlanSummary,
   type MembershipSnapshot,
   type MembershipUsage,
-  type EffectiveEntitlementsSnapshot,
 } from "@/lib/api";
+import { formatDay } from "@/lib/listing";
+import { CAPABILITIES, capabilityValue } from "@/lib/membership";
 import { cn } from "@/lib/utils";
-import { BillingCheckoutDialog } from "@/components/membership/BillingCheckoutDialog";
-import { BillingLifecyclePanel } from "@/components/membership/BillingLifecyclePanel";
 
-const ENTITLEMENTS = [
-  { key: "whatsapp.numbers", label: "Nomor WhatsApp", icon: Smartphone },
-  {
-    key: "whatsapp.chat_actions",
-    label: "Chat action / bulan",
-    icon: MessageSquare,
-  },
-  { key: "whatsapp.voice_seconds", label: "Voice note / bulan", icon: Mic2 },
-  {
-    key: "whatsapp.proactive_deliveries",
-    label: "Pesan proaktif / bulan",
-    icon: Send,
-  },
-  { key: "budgets.active", label: "Budget aktif / bulan", icon: WalletCards },
-  { key: "categories.custom_active", label: "Kategori custom", icon: Tags },
-  { key: "accounts.owned_active", label: "Pocket milik sendiri", icon: BadgePlus },
-  { key: "ai.assistant", label: "AI Assistant", icon: Bot },
-] as const;
-
-function formatEntitlement(key: string, value: number) {
-  if (key === "ai.assistant") return value > 0 ? "Aktif" : "Tidak";
-  if (value < 0) return "Unlimited";
-  if (key === "whatsapp.voice_seconds")
-    return `${Math.floor(value / 60)} menit`;
-  return value.toLocaleString("id-ID");
+interface Data {
+  membership: MembershipSnapshot;
+  plans: MembershipPlanSummary[];
+  addons: MembershipAddonSummary[];
+  usage: MembershipUsage[];
+  effective: EffectiveEntitlementsSnapshot;
+  billing: BillingStatus;
 }
 
-function formatPrice(value: number, currency: string) {
+const TAGLINES: Record<string, string> = {
+  free: "Untuk mulai mencatat.",
+  lite: "Untuk catatan pribadi yang rutin.",
+  plus: "Untuk beberapa pocket dan nomor.",
+  pro: "Tanpa batas, dengan Asisten AI.",
+};
+
+function price(value: number, currency: string) {
   if (value === 0) return "Gratis";
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -68,411 +52,273 @@ function formatPrice(value: number, currency: string) {
 }
 
 export default function MembershipPage() {
-  const [membership, setMembership] = useState<MembershipSnapshot | null>(null);
-  const [plans, setPlans] = useState<MembershipPlanSummary[]>([]);
-  const [addons, setAddons] = useState<MembershipAddonSummary[]>([]);
-  const [usage, setUsage] = useState<MembershipUsage[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [numberRequirement, setNumberRequirement] = useState<number | null>(
-    null,
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
-  const [effective, setEffective] = useState<EffectiveEntitlementsSnapshot | null>(null);
-  const [selectedPlan, setSelectedPlan] =
-    useState<MembershipPlanSummary | null>(null);
-  const [selectedAddonQuantity, setSelectedAddonQuantity] = useState(0);
+  const [data, setData] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [numbersNeeded, setNumbersNeeded] = useState<number | null>(null);
+  const [shownPlan, setShownPlan] = useState("");
+  const [checkout, setCheckout] = useState<{
+    plan: MembershipPlanSummary;
+    addonQuantity: number;
+  } | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
+    setFailed(false);
     const params = new URLSearchParams(window.location.search);
-    if (params.get("source") === "whatsapp-number-limit") {
-      const required = Number(params.get("required"));
-      if (Number.isFinite(required) && required > 0)
-        setNumberRequirement(required);
+    const required =
+      params.get("source") === "whatsapp-number-limit" ? Number(params.get("required")) : 0;
+    const needed = Number.isFinite(required) && required > 0 ? required : null;
+    setNumbersNeeded(needed);
+    try {
+      const [membership, plans, addons, usage, effective, billing] = await Promise.all([
+        membershipApi.get(),
+        membershipApi.plans(),
+        membershipApi.addons(),
+        membershipApi.usage(),
+        membershipApi.entitlements(),
+        billingApi.status().catch(() => ({
+          checkoutEnabled: false,
+          ready: false,
+          reason: "Status pembayaran belum bisa diperiksa.",
+          contractVersion: null,
+        })),
+      ]);
+      setData({ membership, plans, addons, usage, effective, billing });
+      const fitting = needed
+        ? plans.find((plan) => (plan.entitlements["whatsapp.numbers"] ?? 0) >= needed)
+        : undefined;
+      setShownPlan(fitting?.code ?? membership.plan.code);
+      const requested = plans.find(
+        (plan) => plan.code === params.get("plan") && plan.priceMonthly > 0,
+      );
+      if (requested && billing.ready) setCheckout({ plan: requested, addonQuantity: 0 });
+    } catch {
+      setFailed(true);
     }
-
-    const requestedPlan = params.get("plan");
-    Promise.all([
-      membershipApi.get(),
-      membershipApi.plans(),
-      membershipApi.addons(),
-      membershipApi.usage(),
-      membershipApi.entitlements(),
-      billingApi.status().catch(() => ({
-        checkoutEnabled: false,
-        ready: false,
-        reason: "Status pembayaran belum dapat diperiksa.",
-        contractVersion: null,
-      })),
-    ])
-      .then(
-        ([current, availablePlans, availableAddons, currentUsage, resourceEntitlements, status]) => {
-        setMembership(current);
-        setPlans(availablePlans);
-        setAddons(availableAddons);
-        setUsage(currentUsage);
-        setEffective(resourceEntitlements);
-        setBillingStatus(status);
-        const requested = availablePlans.find(
-          (plan) => plan.code === requestedPlan && plan.priceMonthly > 0,
-        );
-        if (requested && status.ready) setSelectedPlan(requested);
-      },
-      )
-      .catch(() =>
-        setError("Membership belum dapat dimuat. Coba lagi beberapa saat."),
-      )
-      .finally(() => setLoading(false));
   }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const recommendedPlan = useMemo(() => {
-    if (!numberRequirement) return null;
-    return plans.find(
-      (plan) =>
-        (plan.entitlements["whatsapp.numbers"] ?? 0) >= numberRequirement,
+  if (!data)
+    return (
+      <div className="space-y-4 sm:space-y-5">
+        <PageHeader title="Membership" />
+        {failed ? (
+          <EmptyState
+            title="Belum bisa dimuat"
+            description="Periksa koneksimu, lalu coba lagi."
+            action={<Button onClick={() => void load()}>Coba lagi</Button>}
+          />
+        ) : (
+          <div role="status" aria-label="Memuat membership" className="space-y-3">
+            <Skeleton className="h-52" />
+            <Skeleton className="h-80" />
+          </div>
+        )}
+      </div>
     );
-  }, [numberRequirement, plans]);
 
-  const usageByKey = new Map(usage.map((item) => [item.key, item]));
+  const { membership, plans, addons, usage, effective, billing } = data;
+  const fittingPlan = numbersNeeded
+    ? plans.find((plan) => (plan.entitlements["whatsapp.numbers"] ?? 0) >= numbersNeeded)
+    : undefined;
+  const currentPlan = plans.find((plan) => plan.code === membership.plan.code);
+
+  const meters = CAPABILITIES.flatMap(({ key }) => {
+    const own = effective.entitlements[key];
+    if (own) return [{ key, used: own.usage, limit: own.unlimited ? -1 : (own.limit ?? 0) }];
+    const shared = usage.find((item) => item.key === key);
+    return shared ? [{ key, used: shared.used, limit: shared.limit }] : [];
+  });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 py-2 sm:py-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.15em] text-kicker">
-            <Crown className="h-4 w-4" /> Membership
-          </p>
-          <h1 className="text-3xl font-black tracking-[-0.03em]">
-            Plan yang tumbuh bersamamu
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Bandingkan entitlement WhatsApp dan pantau pemakaian fitur sesuai
-            plan aktifmu.
-          </p>
-        </div>
-        <Link
-          href="/settings"
-          className="focus-ring inline-flex items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm font-semibold hover:bg-muted"
-        >
-          <ArrowLeft className="h-4 w-4" /> Pengaturan
-        </Link>
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader title="Membership" description="Paketmu, pemakaiannya, dan pilihan lain." />
 
-      {numberRequirement && (
-        <div className="rounded-2xl border border-brand-lime/70 bg-brand-lime/15 p-4 sm:flex sm:items-center sm:justify-between sm:gap-4">
-          <div>
-            <p className="font-bold">
-              Kamu membutuhkan {numberRequirement} nomor WhatsApp
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Tambahkan add-on nomor pada plan aktif atau pilih plan{" "}
-              {recommendedPlan?.name ?? "berikutnya"}. Nomor yang sudah
-              terhubung tetap aman.
-            </p>
-          </div>
-          <Link
-            href="/settings/whatsapp"
-            className="mt-3 inline-flex text-sm font-semibold underline underline-offset-4 sm:mt-0"
-          >
+      {numbersNeeded ? (
+        <p className="rounded-2xl border border-border bg-card p-4 text-sm">
+          <strong>Kamu butuh {numbersNeeded} nomor WhatsApp.</strong>{" "}
+          Tambah nomor di paketmu
+          sekarang{fittingPlan ? ` atau pilih ${fittingPlan.name}` : ""}. Nomor yang sudah terhubung
+          tetap aman.{" "}
+          <Link href="/settings/whatsapp" className="font-semibold underline">
             Kembali ke WhatsApp
           </Link>
-        </div>
-      )}
-
-      {error && (
-        <p
-          role="alert"
-          className="rounded-2xl border border-destructive/25 bg-destructive/10 p-4 text-sm text-destructive"
-        >
-          {error}
         </p>
-      )}
-
-      {effective ? (
-        <section className="rounded-[1.65rem] border bg-card p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><h2 className="font-black">Pemakaian fitur web</h2><p className="text-xs text-muted-foreground">Sumber: {effective.sourcePlanVersion}</p></div>
-            {!effective.paymentAvailable ? <span className="rounded-full bg-muted px-3 py-1 text-xs">Checkout sedang nonaktif</span> : null}
-          </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {Object.values(effective.entitlements).map((item) => (
-              <div key={item.capability} className="rounded-xl bg-muted/55 p-3">
-                <p className="text-xs text-muted-foreground">{item.capability.replace(/[._]/g, " ")}</p>
-                <p className="mt-1 font-bold">{item.capability === "ai.assistant" ? (item.limit === 1 ? "Aktif" : "Tidak aktif") : `${item.usage} / ${item.unlimited ? "Unlimited" : item.limit}`}</p>
-                {item.upgradeRequired ? <Link href="#plans" className="mt-1 inline-block text-xs font-semibold underline">Lihat upgrade</Link> : null}
-              </div>
-            ))}
-          </div>
-        </section>
       ) : null}
 
-      {loading ? (
-        <div
-          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-          aria-label="Memuat membership"
-        >
-          {[0, 1, 2, 3].map((item) => (
-            <div
-              key={item}
-              className="h-80 animate-pulse rounded-[1.65rem] bg-muted"
+      <SectionCard title={`Paket ${membership.plan.name}`}>
+        <p className="-mt-2 mb-4 text-sm text-muted-foreground">
+          {price(membership.plan.priceMonthly, membership.plan.currency)}
+          {membership.plan.priceMonthly > 0 ? " per bulan" : ""} · kuota bulanan diperbarui{" "}
+          {formatDay(membership.resetAt)}
+        </p>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-5 lg:grid-cols-4">
+          {meters.map((meter) => (
+            <UsageMeter
+              key={meter.key}
+              capability={meter.key}
+              used={meter.used}
+              limit={meter.limit}
             />
           ))}
         </div>
-      ) : (
-        <div id="plans" className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      </SectionCard>
+
+      <section aria-label="Pilihan paket" id="plans" className="space-y-3">
+        <div>
+          <h3 className="text-lg font-bold tracking-[-0.015em]">Pilihan paket</h3>
+          {billing.ready ? null : (
+            <p className="text-sm text-muted-foreground">
+              {billing.reason ?? "Pembayaran belum tersedia."} Paketmu sekarang tetap berjalan.
+            </p>
+          )}
+        </div>
+        {/* Phones compare by switching; wider screens show every plan at once. */}
+        <div className="sm:hidden">
+          <Segmented
+            label="Paket"
+            value={shownPlan}
+            onChange={setShownPlan}
+            options={plans.map((plan) => ({ value: plan.code, label: plan.name }))}
+          />
+        </div>
+        <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {plans.map((plan) => {
-            const active = membership?.plan.code === plan.code;
-            const recommended = recommendedPlan?.code === plan.code && !active;
+            const active = membership.plan.code === plan.code;
+            const fits = fittingPlan?.code === plan.code && !active;
             return (
-              <section
+              <article
                 key={plan.code}
+                aria-label={`Paket ${plan.name}`}
                 className={cn(
-                  "mf-card relative flex flex-col rounded-[1.65rem] border bg-card p-5",
-                  active
-                    ? "border-brand-lime ring-2 ring-brand-lime/45"
-                    : "border-border",
-                  recommended && "border-brand-blue/50",
+                  "mf-card flex-col rounded-2xl border bg-card p-4 sm:flex sm:p-5",
+                  shownPlan === plan.code ? "flex" : "hidden",
+                  active || fits ? "border-foreground" : "border-border",
                 )}
               >
-                {(active || recommended) && (
-                  <span
-                    className={cn(
-                      "absolute right-4 top-4 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wider",
-                      active
-                        ? "bg-brand-lime text-brand-navy"
-                        : "bg-brand-blue text-white",
-                    )}
-                  >
-                    {active ? "Plan aktif" : "Sesuai kebutuhanmu"}
-                  </span>
-                )}
-                <h2 className="pr-24 text-2xl font-black">{plan.name}</h2>
-                <p className="mt-2 text-xl font-black text-foreground">
-                  {formatPrice(plan.priceMonthly, plan.currency)}
-                  {plan.priceMonthly > 0 && (
-                    <span className="text-xs font-medium text-muted-foreground">
-                      /bulan
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xl font-black">{plan.name}</h4>
+                  {active || fits ? (
+                    <span className="rounded-full bg-brand-lime px-2.5 py-1 text-xs font-bold text-brand-navy">
+                      {active ? "Paketmu" : "Cocok untukmu"}
                     </span>
-                  )}
+                  ) : null}
+                </div>
+                <p className="mt-1 text-lg font-bold tabular-nums">
+                  {price(plan.priceMonthly, plan.currency)}
+                  {plan.priceMonthly > 0 ? (
+                    <span className="text-sm font-normal text-muted-foreground"> / bulan</span>
+                  ) : null}
                 </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {plan.code === "free"
-                    ? "Mulai mencatat lewat WhatsApp."
-                    : plan.code === "lite"
-                      ? "Lebih banyak chat untuk kebutuhan personal."
-                      : "Kapasitas lebih besar untuk aktivitasmu."}
-                </p>
-                <div className="my-5 h-px bg-border" />
-                <ul className="flex-1 space-y-3">
-                  {ENTITLEMENTS.map(({ key, label, icon: Icon }) => (
-                    <li key={key} className="flex items-center gap-3 text-sm">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1 text-muted-foreground">
-                        {label}
-                      </span>
-                      <strong>
-                        {formatEntitlement(key, plan.entitlements[key] ?? 0)}
-                      </strong>
-                    </li>
-                  ))}
-                </ul>
+                <p className="text-sm text-muted-foreground">{TAGLINES[plan.code]}</p>
+                <dl className="mt-4 flex-1 space-y-2 border-t border-border/70 pt-4 text-sm">
+                  {CAPABILITIES.map(({ key, label }) => {
+                    const value = plan.entitlements[key] ?? 0;
+                    return (
+                      <div
+                        key={key}
+                        className={cn(
+                          "flex items-baseline justify-between gap-3",
+                          value === 0 && "opacity-60",
+                        )}
+                      >
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="shrink-0 text-right font-semibold tabular-nums">
+                          {value === 0 ? "Tidak ada" : capabilityValue(key, value)}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
                 {active ? (
-                  <div className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl bg-muted text-sm font-bold">
-                    <Check className="h-4 w-4" /> Sedang digunakan
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={plan.priceMonthly === 0 || !billingStatus?.ready}
-                    onClick={() => {
-                      setSelectedAddonQuantity(0);
-                      setSelectedPlan(plan);
-                    }}
-                    title={billingStatus?.reason ?? undefined}
-                    className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl border bg-primary text-sm font-bold text-primary-foreground disabled:cursor-not-allowed disabled:bg-muted/70 disabled:text-muted-foreground disabled:opacity-80"
+                  <p className="mt-5 flex h-11 items-center justify-center gap-2 text-sm font-semibold">
+                    <Check className="h-4 w-4" aria-hidden /> Sedang dipakai
+                  </p>
+                ) : plan.priceMonthly === 0 ? (
+                  <p className="mt-5 flex min-h-11 items-center justify-center text-center text-sm text-muted-foreground">
+                    Berlaku otomatis saat paket berbayar berakhir
+                  </p>
+                ) : billing.ready ? (
+                  <Button
+                    className="mt-5 w-full"
+                    onClick={() => setCheckout({ plan, addonQuantity: 0 })}
                   >
-                    {!billingStatus?.ready && <LockKeyhole className="h-4 w-4" />}
-                    {plan.priceMonthly === 0
-                      ? "Plan fallback otomatis"
-                      : billingStatus?.ready
-                        ? `Pilih ${plan.name}`
-                        : billingStatus?.reason || "Pembayaran belum tersedia"}
-                  </button>
-                )}
-              </section>
+                    Pilih {plan.name}
+                  </Button>
+                ) : null}
+              </article>
             );
           })}
         </div>
-      )}
+      </section>
 
-      {!loading && addons.length > 0 && (
-        <section className="mf-card rounded-[1.65rem] border bg-card p-5 sm:p-6">
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-lime/30 text-brand-navy dark:text-brand-lime">
-              <BadgePlus className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-lg font-black">Add-on plan aktif</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Tambah kapasitas nomor tanpa mengganti plan. Total nomor tetap
-                mengikuti batas platform.
-              </p>
-            </div>
-          </div>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      {addons.length > 0 ? (
+        <SectionCard title="Tambahan untuk paketmu">
+          <ul className="divide-y divide-border/70">
             {addons.map((addon) => {
-              const activeAddon = membership?.addons?.find(
-                (item) => item.code === addon.code,
-              );
-              const baseLimit = plans.find(
-                (plan) => plan.code === membership?.plan.code,
-              )?.entitlements[addon.entitlementKey] ?? 0;
-              const maximumQuantity = addon.platformLimit
+              const active = membership.addons?.find((item) => item.code === addon.code);
+              const base = currentPlan?.entitlements[addon.entitlementKey] ?? 0;
+              const maximum = addon.platformLimit
                 ? Math.max(
                     0,
-                    Math.floor(
-                      (addon.platformLimit - baseLimit) /
-                        addon.entitlementIncrement,
-                    ),
+                    Math.floor((addon.platformLimit - base) / addon.entitlementIncrement),
                   )
                 : null;
-              const availableQuantity =
-                maximumQuantity === null
-                  ? null
-                  : Math.max(0, maximumQuantity - (activeAddon?.quantity ?? 0));
+              const available =
+                maximum === null ? null : Math.max(0, maximum - (active?.quantity ?? 0));
+              const buyable =
+                billing.ready &&
+                available !== 0 &&
+                currentPlan !== undefined &&
+                membership.plan.priceMonthly > 0;
               return (
-                <article
+                <li
                   key={addon.code}
-                  className="rounded-2xl border bg-muted/35 p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold">{addon.name}</h3>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        +{addon.entitlementIncrement} nomor aktif per unit
-                      </p>
-                    </div>
-                    <p className="text-right font-black">
-                      {formatPrice(addon.priceMonthly, addon.currency)}
-                      <span className="block text-[10px] font-medium text-muted-foreground">
-                        /nomor/bulan
-                      </span>
+                  <div>
+                    <p className="font-semibold">{addon.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {price(addon.priceMonthly, addon.currency)} per nomor tiap bulan
+                      {active ? ` · ${active.quantity} aktif` : ""}
+                      {available === 0
+                        ? ` · sudah maksimal ${addon.platformLimit} nomor`
+                        : membership.plan.priceMonthly === 0
+                          ? " · untuk paket berbayar"
+                          : ""}
                     </p>
                   </div>
-                  {activeAddon && (
-                    <p className="mt-3 rounded-lg bg-brand-lime/20 px-3 py-2 text-xs font-semibold">
-                      Aktif: {activeAddon.quantity} nomor tambahan
-                    </p>
-                  )}
-                  {availableQuantity !== null && (
-                    <p className="mt-3 text-xs text-muted-foreground">
-                      Tersedia {availableQuantity} unit lagi untuk plan aktif.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={
-                      availableQuantity === 0 ||
-                      !billingStatus?.ready ||
-                      !membership ||
-                      membership.plan.priceMonthly === 0
-                    }
-                    onClick={() => {
-                      const currentPlan = plans.find(
-                        (plan) => plan.code === membership?.plan.code,
-                      );
-                      if (!currentPlan) return;
-                      setSelectedAddonQuantity(
-                        Math.min(
-                          maximumQuantity ?? 0,
-                          (activeAddon?.quantity ?? 0) + 1,
-                        ),
-                      );
-                      setSelectedPlan(currentPlan);
-                    }}
-                    className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl border bg-primary text-sm font-bold text-primary-foreground disabled:cursor-not-allowed disabled:bg-muted/70 disabled:text-muted-foreground disabled:opacity-80"
-                  >
-                    {!billingStatus?.ready && <LockKeyhole className="h-4 w-4" />}
-                    {availableQuantity === 0
-                      ? "Batas 3 nomor tercapai"
-                      : billingStatus?.ready
-                        ? "Tambah lewat checkout"
-                        : billingStatus?.reason || "Pembayaran belum tersedia"}
-                  </button>
-                </article>
+                  {buyable ? (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setCheckout({
+                          plan: currentPlan,
+                          addonQuantity: Math.min(maximum ?? 0, (active?.quantity ?? 0) + 1),
+                        })
+                      }
+                    >
+                      Tambah
+                    </Button>
+                  ) : null}
+                </li>
               );
             })}
-          </div>
-        </section>
-      )}
+          </ul>
+        </SectionCard>
+      ) : null}
 
-      {membership && (
-        <section className="mf-card rounded-[1.65rem] border bg-card p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-black">Pemakaian periode ini</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Plan {membership.plan.name} · versi {membership.plan.version}
-              </p>
-            </div>
-            <p className="flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold">
-              <Clock3 className="h-3.5 w-3.5" /> Reset{" "}
-              {new Date(membership.resetAt).toLocaleDateString("id-ID", {
-                dateStyle: "long",
-                timeZone: "Asia/Jakarta",
-              })}
-            </p>
-          </div>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            {ENTITLEMENTS.slice(1).map(({ key, label }) => {
-              const item = usageByKey.get(key);
-              const percent = item?.limit
-                ? Math.min(100, (item.used / item.limit) * 100)
-                : 0;
-              return (
-                <div key={key} className="rounded-2xl bg-muted/45 p-4">
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <span>{label}</span>
-                    <strong>
-                      {formatEntitlement(key, item?.remaining ?? 0)} tersisa
-                    </strong>
-                  </div>
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-background">
-                    <div
-                      className={cn(
-                        "h-full rounded-full",
-                        percent >= 90
-                          ? "bg-destructive"
-                          : percent >= 70
-                            ? "bg-amber-500"
-                            : "bg-brand-lime",
-                      )}
-                      style={{ width: `${percent}%` }}
-                    />
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {formatEntitlement(key, item?.used ?? 0)} dari{" "}
-                    {formatEntitlement(key, item?.limit ?? 0)} digunakan
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-          <p className="mt-5 text-xs text-muted-foreground">
-            {membership.pricingNotice}
-          </p>
-        </section>
-      )}
       <BillingLifecyclePanel />
-      {selectedPlan && (
+      <p className="text-xs text-muted-foreground">{membership.pricingNotice}</p>
+
+      {checkout ? (
         <BillingCheckoutDialog
-          plan={selectedPlan}
-          initialAddonQuantity={selectedAddonQuantity}
-          onClose={() => setSelectedPlan(null)}
+          plan={checkout.plan}
+          initialAddonQuantity={checkout.addonQuantity}
+          onClose={() => setCheckout(null)}
         />
-      )}
+      ) : null}
     </div>
   );
 }

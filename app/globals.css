@@ -26,6 +26,8 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--surface-raised);
+  --color-popover-foreground: var(--card-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
@@ -92,6 +94,7 @@
   --glass: rgba(255, 254, 250, 0.86);
   --shadow-color: 18 18 18;
   --chart-grid: #dedfd7;
+  --chart-expense: #2e2e2e;
   --kicker: #55751d;
 }
 
@@ -123,11 +126,20 @@
   --glass: rgba(18, 19, 16, 0.88);
   --shadow-color: 0 0 0;
   --chart-grid: #31342d;
+  --chart-expense: #8b8c84;
   --kicker: #c9f45a;
 }
 
 * {
   border-color: var(--border);
+}
+
+/* Sideways chip rows: scrollable by touch or wheel, without a scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 html,
@@ -172,7 +184,7 @@ body {
   background: color-mix(in srgb, var(--primary) 28%, transparent);
 }
 
-.prose-help h2 {
+.prose-help h3 {
   margin-top: 1.75rem;
   font-size: 1.15rem;
   font-weight: 900;

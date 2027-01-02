@@ -5,8 +5,6 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { CategoryAggregate } from "@/lib/types";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useLedgerCurrency } from "@/hooks/useLedgerCurrency";
-import { EmptyState } from "@/components/shared/EmptyState";
-import { PieChart as PieChartIcon } from "lucide-react";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { AccessibleChartSummary } from "@/components/charts/AccessibleChartSummary";
 
@@ -14,13 +12,23 @@ interface CategoryPieChartProps {
   data: CategoryAggregate[];
 }
 
-const PLAYFUL_PALETTE = [
-  "var(--brand-lime)",
-  "var(--brand-navy)",
-  "#86a941",
-  "#e0f2bd",
-  "#b6c0a8",
-];
+const MAX_SLICES = 6;
+
+/** Keep the chart readable: the biggest categories, then everything else. */
+function withRemainder(data: CategoryAggregate[]): CategoryAggregate[] {
+  if (data.length <= MAX_SLICES) return data;
+  const rest = data.slice(MAX_SLICES - 1);
+  return [
+    ...data.slice(0, MAX_SLICES - 1),
+    {
+      categoryId: "rest",
+      categoryName: `${rest.length} kategori lain`,
+      color: "#94a3b8",
+      total: rest.reduce((sum, item) => sum + item.total, 0),
+      percentage: rest.reduce((sum, item) => sum + item.percentage, 0),
+    },
+  ];
+}
 
 export const CategoryPieChart: React.FC<CategoryPieChartProps> = ({ data }) => {
   const [mounted, setMounted] = useState(false);
@@ -33,39 +41,36 @@ export const CategoryPieChart: React.FC<CategoryPieChartProps> = ({ data }) => {
     formatMoney(value, { ...opts, from: ledgerCurrency });
   const reducedMotion = useReducedMotion();
 
+  const slices = withRemainder(data);
+
   if (data.length === 0) {
     return (
-      <EmptyState
-        icon={<PieChartIcon className="h-5 w-5" />}
-        title="Belum ada pengeluaran"
-        description="Tambahkan transaksi pengeluaran untuk melihat distribusi kategori."
-      />
+      <p className="rounded-xl bg-muted/50 px-4 py-8 text-center text-sm text-muted-foreground">
+        Belum ada pengeluaran di periode ini.
+      </p>
     );
   }
 
   return (
-    <div className="grid min-w-0 items-center gap-4 md:grid-cols-2">
-      <div className="h-[220px] min-w-0 w-full" aria-hidden="true">
+    <div className="grid min-w-0 items-center gap-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
+      <div className="mx-auto h-44 w-44 min-w-0" aria-hidden="true">
         {mounted && (
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={data}
+                data={slices}
                 dataKey="total"
                 nameKey="categoryName"
-                innerRadius="43%"
-                outerRadius="70%"
-                paddingAngle={2}
+                innerRadius="58%"
+                outerRadius="96%"
+                paddingAngle={slices.length > 1 ? 2 : 0}
                 stroke="var(--card)"
                 cornerRadius={5}
                 isAnimationActive={!reducedMotion}
                 animationDuration={650}
               >
-                {data.map((d, index) => (
-                  <Cell
-                    key={d.categoryId}
-                    fill={PLAYFUL_PALETTE[index % PLAYFUL_PALETTE.length]}
-                  />
+                {slices.map((slice) => (
+                  <Cell key={slice.categoryId} fill={slice.color} />
                 ))}
               </Pie>
               <Tooltip formatter={(value) => fmt(Number(value) || 0)} />
@@ -73,33 +78,23 @@ export const CategoryPieChart: React.FC<CategoryPieChartProps> = ({ data }) => {
           </ResponsiveContainer>
         )}
       </div>
-      <ul className="space-y-2 text-sm">
-        {data.slice(0, 6).map((d, index) => (
-          <li
-            key={d.categoryId}
-            className="flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-full flex-shrink-0"
-                style={{
-                  backgroundColor:
-                    PLAYFUL_PALETTE[index % PLAYFUL_PALETTE.length],
-                }}
-                aria-hidden
-              />
-              <span className="truncate">{d.categoryName}</span>
-            </div>
-            <div className="flex items-center gap-3 text-muted-foreground tabular-nums">
-              <span>{fmt(d.total)}</span>
-              <span className="text-xs w-10 text-right">
-                {d.percentage.toFixed(0)}%
-              </span>
-            </div>
+      <ul className="space-y-1 text-sm">
+        {slices.map((slice) => (
+          <li key={slice.categoryId} className="flex min-h-8 items-center gap-2.5">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: slice.color }}
+              aria-hidden
+            />
+            <span className="min-w-0 flex-1 truncate font-medium">{slice.categoryName}</span>
+            <span className="tabular-nums text-muted-foreground">{fmt(slice.total)}</span>
+            <span className="w-9 text-right text-xs font-bold tabular-nums">
+              {slice.percentage.toFixed(0)}%
+            </span>
           </li>
         ))}
       </ul>
-      <div className="md:col-span-2">
+      <div className="sm:col-span-2">
         <AccessibleChartSummary
           title="Distribusi pengeluaran per kategori"
           data={data.map((item) => ({ label: item.categoryName, values: [

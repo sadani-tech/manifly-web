@@ -1,15 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRecurringStore } from "@/store/recurringStore";
-import { useCategoryStore } from "@/store/categoryStore";
+import { useMemo, useState } from "react";
 import { CurrencyInput } from "@/components/ui/currency-input";
-import { Select } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/input";
+import { Segmented, TYPE_OPTIONS } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
+import { Field } from "@/components/shared/Field";
+import { FormActions } from "@/components/shared/FormActions";
 import { Modal } from "@/components/shared/Modal";
-import { type ApiRecurring, type CreateRecurringInput } from "@/lib/api";
-import { cn, parseCurrencyInput } from "@/lib/utils";
+import type { ApiRecurring, CreateRecurringInput } from "@/lib/api";
+import { FREQUENCY_LABELS } from "@/lib/recurring";
+import { parseCurrencyInput, todayISO } from "@/lib/utils";
 import { useAccountStore } from "@/store/accountStore";
+import { useCategoryStore } from "@/store/categoryStore";
+import { useRecurringStore } from "@/store/recurringStore";
+import { showToast } from "@/store/toastStore";
 
 interface Props {
   open: boolean;
@@ -17,308 +23,170 @@ interface Props {
   editing: ApiRecurring | null;
 }
 
-const FREQUENCIES = [
-  { value: "daily", label: "Daily" },
-  { value: "weekly", label: "Weekly" },
-  { value: "monthly", label: "Monthly" },
-  { value: "yearly", label: "Yearly" },
-] as const;
-
-const today = () => new Date().toISOString().split("T")[0];
-
-function emptyForm(): FormState {
-  return {
-    amount: "",
-    type: "expense",
-    categoryId: "",
-    frequency: "monthly",
-    startDate: today(),
-    endDate: "",
-    notes: "",
-    accountId: "",
-  };
-}
-
-interface FormState {
-  amount: string;
-  type: "income" | "expense";
-  categoryId: string;
-  frequency: "daily" | "weekly" | "monthly" | "yearly";
-  startDate: string;
-  endDate: string;
-  notes: string;
-  accountId: string;
-}
-
 export function RecurringModal({ open, onClose, editing }: Props) {
-  const { addRecurring, updateRecurring } = useRecurringStore();
-  const { categories } = useCategoryStore();
-
-  const [form, setForm] = useState<FormState>(emptyForm());
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const accounts = useAccountStore((state) => state.accounts);
-  const activeAccountId = useAccountStore((state) => state.activeAccountId);
-  const activeAccount = accounts.find(
-    (account) => account.id === activeAccountId,
-  );
-  const selectedAccount =
-    accounts.find((account) => account.id === form.accountId) ?? activeAccount;
-
-  useEffect(() => {
-    if (editing) {
-      setForm({
-        amount: String(editing.amount),
-        type: editing.type,
-        categoryId: editing.categoryId ?? "",
-        frequency: editing.frequency,
-        startDate: editing.startDate,
-        endDate: editing.endDate ?? "",
-        notes: editing.notes ?? "",
-        accountId: editing.accountId,
-      });
-    } else {
-      setForm({
-        ...emptyForm(),
-        accountId:
-          activeAccount?.role !== "viewer" ? (activeAccount?.id ?? "") : "",
-      });
-    }
-    setError(null);
-  }, [editing, open, activeAccount]);
-
-  if (!open) return null;
-
-  const filteredCategories = categories.filter(
-    (c) =>
-      !c.archivedAt &&
-      !c.readOnly &&
-      (c.type === form.type || c.type === "both"),
-  );
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const amount = parseCurrencyInput(form.amount);
-    if (!amount || amount <= 0) {
-      setError("Please enter a valid amount.");
-      return;
-    }
-    if (!form.startDate) {
-      setError("Start date is required.");
-      return;
-    }
-
-    const payload: CreateRecurringInput = {
-      amount,
-      type: form.type,
-      categoryId: form.categoryId || null,
-      frequency: form.frequency,
-      startDate: form.startDate,
-      endDate: form.endDate || null,
-      notes: form.notes || null,
-      accountId: form.accountId,
-    };
-
-    setSaving(true);
-    setError(null);
-    try {
-      if (editing) {
-        await updateRecurring(editing.id, payload);
-      } else {
-        await addRecurring(payload);
-      }
-      onClose();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to save.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const inputCls =
-    "w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring";
-  const labelCls = "block text-sm font-medium text-foreground mb-1";
-
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={editing ? "Ubah transaksi rutin" : "Transaksi rutin baru"}
     >
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        {/* Type */}
-        <div>
-          <label className={labelCls}>Type</label>
-          <div className="flex gap-2">
-            {(["income", "expense"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() =>
-                  setForm((f) => ({ ...f, type: t, categoryId: "" }))
-                }
-                className={cn(
-                  "flex-1 rounded-md border py-1.5 text-sm font-medium transition-colors",
-                  form.type === t
-                    ? t === "income"
-                      ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400"
-                      : "border-red-500 bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400"
-                    : "border-border text-muted-foreground hover:bg-accent",
-                )}
-              >
-                {t.charAt(0).toUpperCase() + t.slice(1)}
-              </button>
-            ))}
-          </div>
-        </div>
+      <RecurringForm key={editing?.id ?? "new"} editing={editing} onClose={onClose} />
+    </Modal>
+  );
+}
 
-        {/* Amount */}
-        <div>
-          <label htmlFor="amount" className={labelCls}>
-            Amount
-          </label>
-          <CurrencyInput
-            id="amount"
-            placeholder="0"
-            value={form.amount}
-            onChange={(val) => setForm((f) => ({ ...f, amount: val }))}
-            className={inputCls}
-          />
-        </div>
+function RecurringForm({ editing, onClose }: Omit<Props, "open">) {
+  const { addRecurring, updateRecurring } = useRecurringStore();
+  const categories = useCategoryStore((state) => state.categories);
+  const accounts = useAccountStore((state) => state.accounts);
+  const activeAccountId = useAccountStore((state) => state.activeAccountId);
+  const accountId = editing?.accountId ?? activeAccountId ?? "";
+  const account = accounts.find((item) => item.id === accountId);
 
-        {/* Category */}
-        <div>
-          <label htmlFor="category" className={labelCls}>
-            Category
-          </label>
+  const [amount, setAmount] = useState(editing ? String(Number(editing.amount)) : "");
+  const [type, setType] = useState<ApiRecurring["type"]>(editing?.type ?? "expense");
+  const [categoryId, setCategoryId] = useState(editing?.categoryId ?? "");
+  const [frequency, setFrequency] = useState<ApiRecurring["frequency"]>(
+    editing?.frequency ?? "monthly",
+  );
+  const [startDate, setStartDate] = useState(editing?.startDate.slice(0, 10) ?? todayISO());
+  const [endDate, setEndDate] = useState(editing?.endDate?.slice(0, 10) ?? "");
+  const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [errors, setErrors] = useState<{
+    amount?: string;
+    category?: string;
+    startDate?: string;
+    save?: string;
+  }>({});
+  const [saving, setSaving] = useState(false);
+
+  const validCategories = useMemo(
+    () =>
+      categories.filter(
+        (category) =>
+          !category.archivedAt &&
+          !category.readOnly &&
+          (category.type === type || category.type === "both"),
+      ),
+    [categories, type],
+  );
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const parsed = parseCurrencyInput(amount);
+    const next = {
+      ...(parsed > 0 ? {} : { amount: "Isi nominal lebih dari 0." }),
+      ...(categoryId ? {} : { category: "Pilih kategori." }),
+      ...(startDate ? {} : { startDate: "Pilih tanggal mulai." }),
+    };
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    const payload: CreateRecurringInput = {
+      amount: parsed,
+      type,
+      categoryId,
+      frequency,
+      startDate,
+      endDate: endDate || null,
+      notes: notes.trim() || null,
+      accountId,
+    };
+    setSaving(true);
+    try {
+      if (editing) await updateRecurring(editing.id, payload);
+      else await addRecurring(payload);
+      showToast(editing ? "Perubahan tersimpan" : "Transaksi rutin tersimpan");
+      onClose();
+    } catch (error) {
+      setErrors({ save: error instanceof Error ? error.message : "Gagal menyimpan." });
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+      <Segmented
+        label="Jenis transaksi"
+        value={type}
+        onChange={(next) => {
+          setType(next);
+          setCategoryId("");
+        }}
+        options={TYPE_OPTIONS}
+      />
+      <Field
+        label={`Nominal (${account?.currency ?? "IDR"})`}
+        htmlFor="recurring-amount"
+        error={errors.amount}
+      >
+        <CurrencyInput
+          id="recurring-amount"
+          value={amount}
+          onChange={setAmount}
+          aria-invalid={!!errors.amount}
+          className="h-14 text-2xl font-black sm:h-14 sm:text-2xl"
+        />
+      </Field>
+      <Field label="Nama" htmlFor="recurring-notes" optional>
+        <Input
+          id="recurring-notes"
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+          placeholder={type === "income" ? "Mis. gaji bulanan" : "Mis. langganan internet"}
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Diulang" htmlFor="recurring-frequency">
           <Select
-            id="category"
-            value={form.categoryId}
-            onValueChange={(categoryId) =>
-              setForm((f) => ({ ...f, categoryId }))
-            }
-            options={[
-              { value: "", label: "— None —" },
-              ...filteredCategories.map((category) => ({
-                value: category.id,
-                label: category.name,
-              })),
-            ]}
-          />
-        </div>
-
-        {/* Frequency */}
-        <div>
-          <label htmlFor="recurring-account" className={labelCls}>
-            Account / Pocket
-          </label>
-          <Select
-            id="recurring-account"
-            value={form.accountId}
-            onValueChange={() => {}}
-            disabled
-            placeholder="Pilih Pocket aktif dari navigasi"
-            options={
-              selectedAccount
-                ? [
-                    {
-                      value: selectedAccount.id,
-                      label: `${selectedAccount.name}${selectedAccount.ownership === "shared" ? " · Shared" : ""}`,
-                    },
-                  ]
-                : []
-            }
-          />
-        </div>
-
-        {/* Frequency */}
-        <div>
-          <label htmlFor="frequency" className={labelCls}>
-            Frequency
-          </label>
-          <Select
-            id="frequency"
-            value={form.frequency}
-            onValueChange={(frequency) =>
-              setForm((f) => ({
-                ...f,
-                frequency: frequency as FormState["frequency"],
-              }))
-            }
-            options={FREQUENCIES.map((frequency) => ({
-              value: frequency.value,
-              label: frequency.label,
+            id="recurring-frequency"
+            value={frequency}
+            onValueChange={(next) => setFrequency(next as ApiRecurring["frequency"])}
+            options={Object.entries(FREQUENCY_LABELS).map(([value, label]) => ({
+              value,
+              label,
             }))}
           />
-        </div>
-
-        {/* Start / End Dates */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="startDate" className={labelCls}>
-              Start Date
-            </label>
-            <DatePicker
-              id="startDate"
-              value={form.startDate}
-              onValueChange={(startDate) =>
-                setForm((f) => ({ ...f, startDate }))
-              }
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="endDate" className={labelCls}>
-              End Date <span className="text-muted-foreground">(opt.)</span>
-            </label>
-            <DatePicker
-              id="endDate"
-              value={form.endDate}
-              min={form.startDate}
-              onValueChange={(endDate) => setForm((f) => ({ ...f, endDate }))}
-              placeholder="Opsional"
-            />
-          </div>
-        </div>
-
-        {/* Notes */}
-        <div>
-          <label htmlFor="notes" className={labelCls}>
-            Notes <span className="text-muted-foreground">(opt.)</span>
-          </label>
-          <input
-            id="notes"
-            type="text"
-            placeholder="e.g. Gaji bulanan"
-            value={form.notes}
-            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-            className={inputCls}
+        </Field>
+        <Field label="Kategori" htmlFor="recurring-category" error={errors.category}>
+          <Select
+            id="recurring-category"
+            value={categoryId}
+            onValueChange={setCategoryId}
+            placeholder="Pilih kategori"
+            options={validCategories.map((category) => ({
+              value: category.id,
+              label: category.name,
+            }))}
           />
-        </div>
-
-        {error && (
-          <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-
-        <div className="flex gap-3 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 rounded-md border border-border py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex-1 rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-          >
-            {saving ? "Saving…" : editing ? "Save Changes" : "Create"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+        </Field>
+        <Field label="Mulai" htmlFor="recurring-start" error={errors.startDate}>
+          <DatePicker
+            id="recurring-start"
+            value={startDate}
+            onValueChange={setStartDate}
+            required
+          />
+        </Field>
+        <Field label="Berakhir" htmlFor="recurring-end">
+          <DatePicker
+            id="recurring-end"
+            value={endDate}
+            min={startDate}
+            onValueChange={setEndDate}
+            placeholder="Terus berjalan"
+          />
+        </Field>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Masuk ke Pocket <strong>{account?.name ?? "aktif"}</strong>. Kalau sudah waktunya, tombol
+        Catat muncul di Beranda.
+      </p>
+      {errors.save ? (
+        <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {errors.save}
+        </p>
+      ) : null}
+      <FormActions onCancel={onClose} submitting={saving} disabled={!accountId} />
+    </form>
   );
 }

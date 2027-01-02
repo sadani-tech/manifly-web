@@ -1,299 +1,257 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { backupApi, BackupData } from "@/lib/api";
+import { Download, FileUp, Loader2 } from "lucide-react";
+import { SectionCard } from "@/components/dashboard/SectionCard";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Segmented } from "@/components/ui/segmented";
+import { backupApi, type BackupData } from "@/lib/api";
+import { formatDay } from "@/lib/listing";
+import { todayISO } from "@/lib/utils";
+import { showToast } from "@/store/toastStore";
 
 type ImportMode = "merge" | "replace";
 
+const MODES = [
+  { value: "merge", label: "Gabungkan" },
+  { value: "replace", label: "Ganti semua" },
+] as const;
+
+const SUPPORTED_VERSIONS = [2, 3, 4, 5, 6];
+
+/** A file from an older Manifly has fewer parts; each version adds to the last. */
+function isBackup(data: BackupData): boolean {
+  const version = Number(data.version);
+  const has = (...parts: unknown[]) => parts.every(Array.isArray);
+  return (
+    SUPPORTED_VERSIONS.includes(version) &&
+    Boolean(data.preferences) &&
+    has(
+      data.transactions,
+      data.categories,
+      data.budgets,
+      data.recurrings,
+      data.debts,
+      data.sharedWalletMembers,
+    ) &&
+    (version < 4 || has(data.accounts, data.accountShares, data.transfers, data.smartRules)) &&
+    (version < 5 ||
+      has(
+        data.goals,
+        data.goalContributions,
+        data.forecastScenarios,
+        data.subscriptions,
+        data.netWorthItems,
+        data.netWorthSnapshots,
+      ))
+  );
+}
+
+function contentsOf(data: BackupData): Array<[string, number]> {
+  const counts: Array<[string, number | undefined]> = [
+    ["Transaksi", data.transactions.length],
+    ["Pocket", data.accounts?.length],
+    ["Transfer", data.transfers?.length],
+    ["Kategori", data.categories.length],
+    ["Budget", data.budgets.length],
+    ["Transaksi rutin", data.recurrings.length],
+    ["Utang", data.debts.length],
+    ["Aturan otomatis", data.smartRules?.length],
+    ["Target", data.goals?.length],
+    ["Langganan", data.subscriptions?.length],
+    ["Aset & kewajiban", data.netWorthItems?.length],
+  ];
+  return counts.filter((row): row is [string, number] => Boolean(row[1]));
+}
+
 export default function BackupPage() {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const [isExporting, setIsExporting] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
-  const [parsedBackup, setParsedBackup] = useState<BackupData | null>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [backup, setBackup] = useState<BackupData | null>(null);
+  const [fileName, setFileName] = useState("");
+  const [fileError, setFileError] = useState<string | null>(null);
   const [mode, setMode] = useState<ImportMode>("merge");
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [imported, setImported] = useState<number | null>(null);
 
-  async function handleExport() {
-    setIsExporting(true);
-    setSuccessMessage(null);
-    setErrorMessage(null);
+  const download = async () => {
+    setExporting(true);
     try {
       const data = await backupApi.export();
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const date = new Date().toISOString().slice(0, 10);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `manifly-backup-${date}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      setSuccessMessage("Backup exported successfully.");
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Export failed.";
-      setErrorMessage(msg);
-    } finally {
-      setIsExporting(false);
-    }
-  }
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setSuccessMessage(null);
-    setErrorMessage(null);
-    setParsedBackup(null);
-    setFileName(file.name);
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const text = event.target?.result as string;
-        const parsed = JSON.parse(text) as BackupData;
-        if (
-          ![2, 3, 4, 5].includes(Number(parsed.version)) ||
-          !Array.isArray(parsed.transactions) ||
-          !Array.isArray(parsed.categories) ||
-          !Array.isArray(parsed.budgets) ||
-          !Array.isArray(parsed.recurrings) ||
-          !Array.isArray(parsed.debts) ||
-          !Array.isArray(parsed.sharedWalletMembers) ||
-          (Number(parsed.version) >= 4 &&
-            (!Array.isArray(parsed.accounts) ||
-              !Array.isArray(parsed.accountShares) ||
-              !Array.isArray(parsed.transfers) ||
-              !Array.isArray(parsed.smartRules))) ||
-          (Number(parsed.version) === 5 &&
-            (!Array.isArray(parsed.goals) ||
-              !Array.isArray(parsed.goalContributions) ||
-              !Array.isArray(parsed.forecastScenarios) ||
-              !Array.isArray(parsed.subscriptions) ||
-              !Array.isArray(parsed.netWorthItems) ||
-              !Array.isArray(parsed.netWorthSnapshots))) ||
-          !parsed.preferences
-        ) {
-          setErrorMessage("Invalid backup file format.");
-          return;
-        }
-        setParsedBackup(parsed);
-      } catch {
-        setErrorMessage(
-          "Failed to parse backup file. Make sure it is a valid JSON.",
-        );
-      }
-    };
-    reader.readAsText(file);
-  }
-
-  async function handleImport() {
-    if (!parsedBackup) return;
-
-    setIsImporting(true);
-    setSuccessMessage(null);
-    setErrorMessage(null);
-    try {
-      const result = await backupApi.import(parsedBackup, mode);
-      setSuccessMessage(
-        `Import successful! ${result.imported} item${result.imported !== 1 ? "s" : ""} imported.`,
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
       );
-      setParsedBackup(null);
-      setFileName(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Import failed.";
-      setErrorMessage(msg);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `manifly-cadangan-${todayISO()}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      showToast("Cadangan diunduh");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Cadangan gagal diunduh", {
+        error: true,
+      });
     } finally {
-      setIsImporting(false);
+      setExporting(false);
     }
-  }
+  };
+
+  const choose = async (file?: File) => {
+    if (input.current) input.current.value = "";
+    if (!file) return;
+    setBackup(null);
+    setImported(null);
+    setFileError(null);
+    setFileName(file.name);
+    try {
+      const data = JSON.parse(await file.text()) as BackupData;
+      if (!isBackup(data)) throw new Error("not a backup");
+      setBackup(data);
+    } catch {
+      setFileError("File ini bukan cadangan Manifly, atau isinya rusak.");
+    }
+  };
+
+  const restore = async () => {
+    if (!backup) return;
+    setImporting(true);
+    try {
+      const result = await backupApi.import(backup, mode);
+      setImported(result.imported);
+      setBackup(null);
+      setFileName("");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Cadangan gagal dipulihkan", {
+        error: true,
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight">
-          Backup &amp; Restore
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Export your data as a JSON file or restore it from a previous backup.
+    <div className="max-w-2xl space-y-4 sm:space-y-5">
+      <PageHeader
+        title="Cadangan data"
+        description="Simpan salinan datamu, atau kembalikan dari salinan lama."
+      />
+
+      <SectionCard title="Unduh cadangan">
+        <p className="mb-4 text-sm text-muted-foreground">
+          Satu file berisi semua transaksi, pocket, kategori, budget, utang, rencana, dan
+          pengaturanmu. Simpan di tempat yang aman.
         </p>
-      </div>
-
-      {successMessage && (
-        <div className="rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">
-          {successMessage}
-        </div>
-      )}
-
-      {errorMessage && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {errorMessage}
-        </div>
-      )}
-
-      {/* Export */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Export</CardTitle>
-          <CardDescription>
-            Download transactions, categories, budgets, recurring schedules,
-            debts, planning data, net worth snapshots, avatar, shared-wallet
-            settings, and notification preferences.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button onClick={handleExport} disabled={isExporting}>
-            {isExporting ? "Exporting…" : "Download backup"}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Import */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Import</CardTitle>
-          <CardDescription>
-            Restore data from a previously exported backup file.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* File picker */}
-          <div className="space-y-2">
-            <label
-              htmlFor="backup-file"
-              className="text-sm font-medium leading-none"
-            >
-              Backup file
-            </label>
-            <input
-              ref={fileInputRef}
-              id="backup-file"
-              type="file"
-              accept=".json"
-              onChange={handleFileChange}
-              className="block w-full text-sm text-muted-foreground file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-foreground hover:file:cursor-pointer"
-            />
-            {fileName && (
-              <p className="text-xs text-muted-foreground">
-                Selected: {fileName}
-              </p>
-            )}
-          </div>
-
-          {/* Preview */}
-          {parsedBackup && (
-            <div className="rounded-md border bg-muted/40 px-4 py-3 text-sm">
-              <p className="font-medium">Preview</p>
-              <ul className="mt-1 space-y-0.5 text-muted-foreground">
-                <li>
-                  {parsedBackup.transactions.length} transaction
-                  {parsedBackup.transactions.length !== 1 ? "s" : ""}
-                </li>
-                <li>
-                  {parsedBackup.categories.length} categor
-                  {parsedBackup.categories.length !== 1 ? "ies" : "y"}
-                </li>
-                <li>{parsedBackup.budgets.length} budget</li>
-                <li>{parsedBackup.recurrings.length} recurring schedule</li>
-                <li>{parsedBackup.debts.length} debt record</li>
-                <li>
-                  {parsedBackup.sharedWalletMembers.length} shared-wallet member
-                  {parsedBackup.version >= 4 && (
-                    <> · {parsedBackup.accounts?.length ?? 0} accounts · {parsedBackup.transfers?.length ?? 0} transfers · {parsedBackup.smartRules?.length ?? 0} rules</>
-                  )}
-                </li>
-                {parsedBackup.version === 5 ? (
-                  <li>
-                    {parsedBackup.goals?.length ?? 0} goals · {" "}
-                    {parsedBackup.subscriptions?.length ?? 0} subscriptions · {" "}
-                    {parsedBackup.netWorthItems?.length ?? 0} net worth items
-                  </li>
-                ) : null}
-                <li>
-                  {parsedBackup.whatsappNumbers?.length ?? 0} WhatsApp number
-                  metadata
-                </li>
-                <li>
-                  Exported at:{" "}
-                  {new Date(parsedBackup.exportedAt).toLocaleString()}
-                </li>
-              </ul>
-            </div>
+        <Button onClick={() => void download()} disabled={exporting}>
+          {exporting ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Download className="h-4 w-4" />
           )}
+          Unduh
+        </Button>
+      </SectionCard>
 
-          {/* Mode selector */}
-          <div className="space-y-2">
-            <p className="text-sm font-medium leading-none">Import mode</p>
-            <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="radio"
-                  name="import-mode"
-                  value="merge"
-                  checked={mode === "merge"}
-                  onChange={() => setMode("merge")}
-                  className="accent-primary"
-                />
-                <span>
-                  <span className="font-medium">Merge</span>
-                  <span className="ml-1 text-muted-foreground">
-                    — keep existing data, add new entries only
-                  </span>
-                </span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="radio"
-                  name="import-mode"
-                  value="replace"
-                  checked={mode === "replace"}
-                  onChange={() => setMode("replace")}
-                  className="accent-primary"
-                />
-                <span>
-                  <span className="font-medium">Replace</span>
-                  <span className="ml-1 text-muted-foreground">
-                    — delete existing data and restore from backup
-                  </span>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <Button
-            onClick={handleImport}
-            disabled={!parsedBackup || isImporting}
-            variant={mode === "replace" ? "destructive" : "default"}
-          >
-            {isImporting
-              ? "Importing…"
-              : mode === "replace"
-                ? "Replace & import"
-                : "Merge & import"}
-          </Button>
-
-          {mode === "replace" && (
-            <p className="text-xs text-destructive">
-              Warning: Replace mode will permanently delete all your current
-              transactions and non-default categories.
+      <SectionCard title="Pulihkan dari cadangan">
+        <input
+          ref={input}
+          type="file"
+          hidden
+          accept=".json,application/json"
+          aria-label="File cadangan"
+          onChange={(event) => void choose(event.target.files?.[0])}
+        />
+        {imported !== null ? (
+          <div role="status" className="space-y-3">
+            <p className="font-semibold">
+              {imported
+                ? `${imported.toLocaleString("id-ID")} data dipulihkan.`
+                : "Semua data di file ini sudah ada, jadi tidak ada yang ditambahkan."}
             </p>
-          )}
-        </CardContent>
-      </Card>
+            {/* A full load, so every list starts from the restored data. */}
+            <Button onClick={() => window.location.assign("/transactions")}>Lihat transaksi</Button>
+          </div>
+        ) : backup ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-muted/60 p-4">
+              <p className="truncate font-semibold">{fileName}</p>
+              <p className="text-sm text-muted-foreground">
+                Dibuat {formatDay(backup.exportedAt)}
+              </p>
+              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
+                {contentsOf(backup).map(([label, count]) => (
+                  <div key={label} className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="font-semibold tabular-nums">{count.toLocaleString("id-ID")}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <div>
+              <Segmented label="Cara memulihkan" value={mode} onChange={setMode} options={MODES} />
+              <p
+                className={
+                  mode === "replace"
+                    ? "mt-2 text-sm text-destructive"
+                    : "mt-2 text-sm text-muted-foreground"
+                }
+              >
+                {mode === "merge"
+                  ? "Data sekarang tetap ada. Hanya yang belum ada yang ditambahkan."
+                  : "Transaksi dan kategori buatanmu sekarang dihapus, lalu diganti isi file ini."}
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={importing}
+                onClick={() => {
+                  setBackup(null);
+                  setFileName("");
+                }}
+              >
+                Batal
+              </Button>
+              <Button
+                variant={mode === "replace" ? "destructive" : "default"}
+                disabled={importing}
+                onClick={() => (mode === "replace" ? setConfirming(true) : void restore())}
+              >
+                {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {mode === "replace" ? "Ganti semua data" : "Gabungkan"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="mb-4 text-sm text-muted-foreground">
+              Pilih file .json yang pernah kamu unduh. Isinya ditampilkan dulu sebelum dipulihkan.
+            </p>
+            {fileError ? (
+              <p role="alert" className="mb-3 text-sm text-destructive">
+                {fileError}
+              </p>
+            ) : null}
+            <Button variant="outline" onClick={() => input.current?.click()}>
+              <FileUp className="h-4 w-4" /> Pilih file
+            </Button>
+          </>
+        )}
+      </SectionCard>
+
+      <ConfirmDialog
+        open={confirming}
+        title="Ganti semua data?"
+        description="Transaksi dan kategori buatanmu sekarang akan dihapus permanen. Unduh cadangan dulu kalau ragu."
+        confirmLabel="Ganti semua"
+        destructive
+        onConfirm={() => void restore()}
+        onClose={() => setConfirming(false)}
+      />
     </div>
   );
 }

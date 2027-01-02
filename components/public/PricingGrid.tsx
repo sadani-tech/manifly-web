@@ -3,6 +3,7 @@ import type {
   MembershipAddonSummary,
   MembershipPlanSummary,
 } from '@/lib/api';
+import { CAPABILITIES, capabilityValue } from '@/lib/membership';
 
 const rupiah = (value: number) =>
   value === 0
@@ -44,34 +45,28 @@ export function PricingGrid({
                   Paling pas
                 </span>
               )}
-              <p className="text-xs font-black uppercase tracking-[.16em] opacity-60">
-                v{plan.version}
-              </p>
-              <h2 className="mt-2 text-2xl font-black">{plan.name}</h2>
+              <h2 className="text-2xl font-black">{plan.name}</h2>
               <p className="mt-3 text-2xl font-black">
                 {rupiah(plan.priceMonthly)}
                 {paid && <span className="text-xs font-semibold">/bulan</span>}
               </p>
               <ul className="my-6 flex-1 space-y-3 text-sm">
-                <li>{plan.entitlements['whatsapp.numbers'] ?? 0} nomor WhatsApp</li>
-                <li>
-                  {(plan.entitlements['whatsapp.chat_actions'] ?? 0).toLocaleString(
-                    'id-ID',
-                  )}{' '}
-                  chat action/bulan
-                </li>
-                <li>
-                  {Math.floor(
-                    (plan.entitlements['whatsapp.voice_seconds'] ?? 0) / 60,
-                  )}{' '}
-                  menit voice note
-                </li>
-                <li>
-                  {(plan.entitlements['whatsapp.proactive_deliveries'] ?? 0).toLocaleString(
-                    'id-ID',
-                  )}{' '}
-                  pesan proaktif
-                </li>
+                {CAPABILITIES.map(({ key, label }) => {
+                  const value = plan.entitlements[key];
+                  // The offline copy of the catalog has no web limits.
+                  if (value === undefined) return null;
+                  return (
+                    <li
+                      key={key}
+                      className={`flex items-baseline justify-between gap-3 ${value === 0 ? 'opacity-50' : ''}`}
+                    >
+                      <span>{label}</span>
+                      <strong className="shrink-0 text-right">
+                        {value === 0 ? 'Tidak ada' : capabilityValue(key, value)}
+                      </strong>
+                    </li>
+                  );
+                })}
               </ul>
               <Link
                 href={href}
@@ -88,14 +83,14 @@ export function PricingGrid({
           key={`${addon.code}-${addon.version}`}
           className="mx-auto mt-7 max-w-3xl rounded-2xl border border-black/10 bg-white p-4 text-center text-sm dark:border-white/10 dark:bg-white/5"
         >
-          Add-on <strong>{addon.name}</strong>: {rupiah(addon.priceMonthly)} per
-          unit/bulan. Total nomor tetap maksimal {addon.platformLimit ?? 3}.
+          <strong>{addon.name}</strong>: {rupiah(addon.priceMonthly)} per nomor
+          tiap bulan, sampai {addon.platformLimit ?? 3} nomor.
         </p>
       ))}
       <p className="mt-4 text-center text-xs opacity-60">
-        Auto-renew bulanan. Biaya operasional Meta/provider, bila ada, terpisah
-        dari harga membership yang dikonfirmasi.
-        {fallback ? ' Katalog fallback v1.8 sedang ditampilkan.' : ''}
+        Diperpanjang otomatis tiap bulan. Biaya dari Meta atau penyedia lain,
+        bila ada, terpisah dari harga paket.
+        {fallback ? ' Harga terbaru sedang tidak bisa dimuat.' : ''}
       </p>
     </div>
   );

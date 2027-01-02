@@ -18,7 +18,7 @@
 
 // Bump when the manifest or app shell changes so installed PWAs do not keep a
 // stale cache-first manifest after a deployment.
-const CACHE_VERSION = "v5";
+const CACHE_VERSION = "v6";
 const PRECACHE = `manifly-precache-${CACHE_VERSION}`;
 const RUNTIME = `manifly-runtime-${CACHE_VERSION}`;
 
