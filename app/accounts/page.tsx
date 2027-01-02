@@ -10,6 +10,7 @@ import {
   MailOpen,
   Pencil,
   Plus,
+  Repeat,
   Scale,
   Trash2,
   Users,
@@ -401,6 +402,20 @@ export default function PocketsPage() {
           </section>
         </>
       )}
+
+      {owned.length > 1 ? (
+        <Link
+          href="/recurring"
+          className="focus-ring mf-card flex min-h-14 items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3"
+        >
+          <Repeat className="h-5 w-5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 text-sm">
+            <span className="block font-semibold">Bagi gaji tiap bulan</span>
+            <span className="block text-muted-foreground">Atur transfer rutin antar-pocket.</span>
+          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
+      ) : null}
 
       {transfers.length > 0 ? (
         <section aria-label="Riwayat transfer">

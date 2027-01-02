@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { CategoryIcon } from "@/components/categories/CategoryIcon";
+import { RecurringTransfersSection } from "@/components/recurring/RecurringTransfersSection";
 import { RecurringModal } from "@/components/recurring/RecurringModal";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -131,7 +132,7 @@ export default function RecurringPage() {
       <PageHeader
         kicker="Sekali atur, lanjut mengalir"
         title="Transaksi rutin"
-        description="Gaji, tagihan, dan langganan dengan jadwal tetap."
+        description="Gaji, tagihan, dan transfer antar-pocket dengan jadwal tetap."
         actions={
           <Button onClick={() => openForm(null)} disabled={!canWrite}>
             <Plus className="h-4 w-4" /> Tambah
@@ -284,6 +285,8 @@ export default function RecurringPage() {
           })}
         </ListCard>
       )}
+
+      <RecurringTransfersSection />
 
       <RecurringModal open={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
       <ConfirmDialog

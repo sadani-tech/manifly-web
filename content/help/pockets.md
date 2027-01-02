@@ -27,7 +27,7 @@ Buka [Pocket](/pockets).
 Kirim `saldo` untuk saldo pocket aktif, atau `pocket` untuk daftar semuanya.
 
 ## Batas paket
-Jumlah pocket mengikuti paketmu. Cek Pengaturan → Membership atau kirim `kuota` di WhatsApp.
+Free 3 pocket, Lite 6, Plus 10, dan Pro tanpa batas. Cek Pengaturan → Membership atau kirim `kuota` di WhatsApp.
 
 ## Pertanyaan umum
 **Apakah orang yang kuajak berbagi bisa melihat detail kartuku?** Tidak. Empat angka terakhir dan limit hanya terlihat olehmu.

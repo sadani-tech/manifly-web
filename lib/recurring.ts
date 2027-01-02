@@ -39,7 +39,10 @@ export function nextRun(date: string, item: Pick<ApiRecurring, "frequency" | "st
 }
 
 /** Runs up to today that are not recorded yet. */
-export function missedRuns(item: ApiRecurring, today: string): string[] {
+export function missedRuns(
+  item: Pick<ApiRecurring, "isActive" | "nextRunDate" | "endDate" | "frequency" | "startDate">,
+  today: string,
+): string[] {
   const runs: string[] = [];
   if (!item.isActive) return runs;
   let run = item.nextRunDate.slice(0, 10);

@@ -6,9 +6,8 @@ import { useDueRecurring } from "@/hooks/useDueRecurring";
 
 /** Shown only when recurring items are due, so they are one tap away. */
 export function DueRecurringCard() {
-  const { count, items, recording, record } = useDueRecurring();
+  const { count, names, recording, record } = useDueRecurring();
   if (count === 0) return null;
-  const names = [...new Set(items.map((item) => item.notes || item.category?.name || "Tanpa nama"))];
   return (
     <section
       aria-label="Transaksi rutin yang menunggu"
