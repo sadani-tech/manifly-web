@@ -383,7 +383,13 @@ function Commands({ businessPhone }: { businessPhone?: string | null }) {
   }, []);
 
   const shown = commands.filter((command) =>
-    matchesQuery(query, [command.title, command.help, command.group, ...command.examples]),
+    matchesQuery(query, [
+      command.title,
+      command.help,
+      command.group,
+      ...command.examples,
+      ...(command.keywords ?? []),
+    ]),
   );
   const groups = [...new Set(shown.map((command) => command.group))];
 

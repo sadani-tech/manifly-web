@@ -13,7 +13,7 @@ export default function PrivacyPage() {
     <LegalPage
       eyebrow="Legal"
       title="Privacy Policy"
-      effectiveDate={publicConfig.policyVersion}
+      effectiveDate="2027-01-02"
     >
       <section>
         <h2>Siapa pengelola data</h2>
@@ -70,6 +70,26 @@ export default function PrivacyPage() {
         </p>
       </section>
       <section>
+        <h2>Asisten AI di WhatsApp</h2>
+        <p>
+          Sebagian besar pesan dipahami langsung oleh server Manifly. Pesan teks
+          atau transkripsi yang belum dikenali, serta catatan transaksi yang
+          kategorinya belum diketahui, dapat dikirim ke Google Gemini agar
+          maksudnya dipahami. Yang ikut dikirim hanya nama kategori, pocket, dan
+          target tabunganmu, serta pesan sebelumnya bila masih berkaitan. Saldo
+          dan riwayat transaksimu tidak ikut dikirim.
+        </p>
+        <p>
+          Untuk pertanyaan analisis di paket Pro, seperti &ldquo;kenapa
+          pengeluaranku naik?&rdquo;, Manifly meminta izinmu di chat terlebih
+          dahulu. Setelah kamu setuju, ringkasan keuanganmu dikirim ke Google
+          Gemini: total per kategori, target tabungan, langganan, perkiraan
+          saldo, dan kekayaan bersih. Catatan transaksi satu per satu tidak
+          dikirim. Kamu dapat mencabut izin ini kapan saja dengan mengirim
+          &ldquo;matikan AI&rdquo;.
+        </p>
+      </section>
+      <section>
         <h2>Tujuan dan dasar pemrosesan</h2>
         <p>
           Data digunakan untuk menyediakan ledger, analitik, fitur WhatsApp yang
@@ -83,8 +103,8 @@ export default function PrivacyPage() {
         <h2>Penyedia layanan, transfer, dan keamanan</h2>
         <p>
           Kami menggunakan penyedia hosting/database, Meta untuk WhatsApp, Groq
-          untuk transkripsi voice note, Google Gemini untuk parsing gambar atau
-          teks opsional, layanan email/push, serta shared payment-service dan
+          untuk transkripsi voice note, Google Gemini untuk membaca gambar,
+          memahami pesan, dan menjawab pertanyaan analisis, layanan email/push, serta shared payment-service dan
           GDC Pay untuk pembayaran. Hanya data yang diperlukan untuk fungsi
           terkait yang dibagikan. Penyedia dapat memproses data di negara tempat
           mereka beroperasi dengan perlindungan kontraktual dan teknis yang
