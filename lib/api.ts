@@ -1105,6 +1105,57 @@ export const transfersApi = {
     request<void>(`/transfers/${id}`, { method: "DELETE" }),
 };
 
+/** A transfer between own pockets that repeats; recorded once it is due. */
+export interface ApiRecurringTransfer {
+  id: string;
+  sourceAccountId: string;
+  destinationAccountId: string;
+  amount: number;
+  /** Per run; 0 when there is none. */
+  adminFee: number;
+  frequency: RecurringFrequency;
+  startDate: string;
+  endDate: string | null;
+  nextRunDate: string;
+  isActive: boolean;
+  notes: string | null;
+}
+
+type RecurringTransferSchedule = Pick<
+  ApiRecurringTransfer,
+  "sourceAccountId" | "adminFee" | "frequency" | "startDate" | "endDate" | "notes"
+>;
+
+export type CreateRecurringTransfersInput = RecurringTransferSchedule & {
+  items: Array<Pick<ApiRecurringTransfer, "destinationAccountId" | "amount">>;
+};
+
+export type UpdateRecurringTransferInput = Partial<
+  Omit<ApiRecurringTransfer, "id" | "nextRunDate">
+>;
+
+export const recurringTransfersApi = {
+  getAll: () => request<ApiRecurringTransfer[]>("/recurring-transfers"),
+  create: (data: CreateRecurringTransfersInput) =>
+    request<ApiRecurringTransfer[]>("/recurring-transfers", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  update: (id: string, data: UpdateRecurringTransferInput) =>
+    request<ApiRecurringTransfer>(`/recurring-transfers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  delete: (id: string) =>
+    request<void>(`/recurring-transfers/${id}`, { method: "DELETE" }),
+  /** Records every run that is due; safe to repeat. */
+  run: () =>
+    request<{ recorded: number; failed: Array<{ id: string; message: string }> }>(
+      "/recurring-transfers/run",
+      { method: "POST" },
+    ),
+};
+
 export interface ApiSmartRule {
   id: string;
   name: string;
