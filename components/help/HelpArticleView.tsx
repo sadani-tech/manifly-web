@@ -78,7 +78,7 @@ export function HelpArticleView({ article }: { article: HelpArticle }) {
                   <dt className="text-sm text-muted-foreground">{command.title}</dt>
                   <dd className="mt-1 flex flex-wrap gap-2">
                     {command.examples.map((example) => (
-                      <code key={example} className="rounded-lg bg-card px-2.5 py-1.5 text-sm">
+                      <code key={example} className="whitespace-pre-line rounded-lg bg-card px-2.5 py-1.5 text-sm">
                         {example}
                       </code>
                     ))}
